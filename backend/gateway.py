@@ -35,7 +35,7 @@ class GatewayError(Exception):
 class GatewayPort(Protocol):
     async def list_slots(self) -> list[dict[str, Any]]: ...
     async def get_slot(self, key: str, limit: int = 3) -> dict[str, Any]: ...
-    async def send_chat(self, key: str, text: str) -> None: ...
+    async def send_chat(self, key: str, text: str) -> dict[str, Any]: ...
 
 
 def _text_of(content: Any) -> str:
@@ -76,13 +76,30 @@ def normalize_slot_detail(data: Any) -> dict[str, Any]:
     row = normalize_slot_row(data) or {"key": "", "title": "", "running": False, "pending_approval": False}
     msgs = data.get("messages")
     last = ""
+    last_error = ""
+    unresolved_permission = False
     if isinstance(msgs, list):
         for m in reversed(msgs):
             if isinstance(m, dict) and m.get("role") in ("assistant", "agent"):
                 last = _text_of(m.get("content", m.get("text", "")))
                 if last:
                     break
-    return {**row, "last_assistant": last, "activity": data.get("activity")}
+        # The dashboard bundle treats `role == "permission"` with `meta.resolved` falsy as a pending tool approval
+        # (static/dist main chunk: `e.role===\`permission\`&&!e.meta?.resolved`). Announce-only; nothing here answers it.
+        for m in msgs[-6:]:
+            if not isinstance(m, dict):
+                continue
+            meta = m.get("meta") if isinstance(m.get("meta"), dict) else {}
+            if m.get("role") == "permission" and not meta.get("resolved"):
+                unresolved_permission = True
+            if m.get("role") == "error" or meta.get("error"):  # unverified field names; best effort
+                last_error = _text_of(m.get("content", m.get("text", ""))) or "error"
+    queue = data.get("queue")
+    total = data.get("total")
+    row["pending_approval"] = bool(row["pending_approval"] or unresolved_permission)
+    return {**row, "last_assistant": last, "activity": data.get("activity"),
+            "total": total if isinstance(total, int) and not isinstance(total, bool) else None,
+            "queue_len": len(queue) if isinstance(queue, list) else 0, "last_error": last_error[:300]}
 
 
 class GatewayClient:
@@ -137,5 +154,8 @@ class GatewayClient:
         detail["key"] = detail["key"] or key
         return detail
 
-    async def send_chat(self, key: str, text: str) -> None:
-        await self._call("POST", "/api/chat", json_body={"slot": key, "message": text})
+    async def send_chat(self, key: str, text: str) -> dict[str, Any]:
+        """POST /api/chat. While the session is busy an app's send is QUEUED (it never steers a running turn;
+        only a person's send steers: dashboard/chat_api/chat_send.py:354,1109-1124 and the queue reply at :1276)."""
+        data = await self._call("POST", "/api/chat", json_body={"slot": key, "message": text})
+        return {"queued": bool(isinstance(data, dict) and data.get("queued") is True)}

@@ -144,6 +144,14 @@ class GeminiProvider(Provider):
         await self._send({"toolResponse": {"functionResponses": [
             {"id": call_id, "name": name, "response": response}]}})
 
+    async def send_event(self, text: str) -> None:
+        """A session event as realtime TEXT input. The Live reference says realtime text "can be sent continuously
+        without interruption to model generation" (BidiGenerateContentRealtimeInput.text), unlike clientContent, which
+        interrupts. UNVERIFIED: that gemini-4-live answers it by voice; the fallback is clientContent with turnComplete."""
+        if not self._ready:
+            return
+        await self._send({"realtimeInput": {"text": text}})
+
     async def update_language(self, bcp47: str) -> str:
         self._language = bcp47
         if self.language_method == "reconnect":

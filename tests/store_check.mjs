@@ -22,6 +22,9 @@ s = store.reduce(s, { t: 'pending', pendingId: 'p2', nonce: 'n', title: 'T', tex
 s = store.reduce(s, { t: 'closed', reason: 'idle' })
 assert.equal(s.pending, null); assert.equal(s.status, 'idle'); assert.equal(s.stopReason, 'idle')
 
+s = store.reduce(s, { t: 'relayed', turnId: 1, text: 'run the tests', queued: true })
+assert.equal(s.lines.at(-1).role, 'sent'); assert.equal(s.lines.at(-1).queued, true)
+
 // start failure path: no WebSocket in node -> error is reported, state is clean, nothing is left running
 const api = { post: async () => ({ port: 1, ticket: 't' }), get: async () => ({}) }
 await store.start({ api, provider: 'test', sessionKey: 'dashboard:chat-1' })

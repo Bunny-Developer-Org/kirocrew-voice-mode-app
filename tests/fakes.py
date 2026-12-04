@@ -65,20 +65,22 @@ class FakeGateway:
         self.details = details or {}
         self.sent: list[tuple[str, str]] = []
         self.fail_send = False
+        self.queue_replies = False
 
     async def list_slots(self) -> list[dict[str, Any]]:
         return list(self.slots)
 
     async def get_slot(self, key: str, limit: int = 3) -> dict[str, Any]:
         base = next(s for s in self.slots if s["key"] == key)
-        return {**base, "last_assistant": "", **self.details.get(key, {})}
+        return {**base, "last_assistant": "", "total": None, "queue_len": 0, "last_error": "", **self.details.get(key, {})}
 
-    async def send_chat(self, key: str, text: str) -> None:
+    async def send_chat(self, key: str, text: str) -> dict[str, Any]:
         from backend.gateway import GatewayError
 
         if self.fail_send:
             raise GatewayError("POST /api/chat -> HTTP 500", 500)
         self.sent.append((key, text))
+        return {"queued": self.queue_replies}
 
 
 class FakePage:

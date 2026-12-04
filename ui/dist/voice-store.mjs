@@ -37,6 +37,7 @@ export function reduce(s, e) {
     case 'error': return { ...s, error: e.message }
     case 'pending': return { ...s, pending: e, pendingShownAt: Date.now() }
     case 'pending_cleared': return { ...s, pending: s.pending && s.pending.pendingId === e.pendingId ? null : s.pending }
+    case 'relayed': return { ...s, lines: [...s.lines.slice(-30), { role: 'sent', text: e.text, queued: !!e.queued, done: true }] }
     case 'sent': return { ...s, pending: null, notice: `Sent to "${e.title}"` }
     case 'meter': return { ...s, meter: e }
     case 'echo': return { ...s, echo: e }
