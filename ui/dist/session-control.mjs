@@ -19,13 +19,14 @@ export default function TalkToggle(props) {
   const navigate = useNavigate()
   const notify = useNotify()
   let queryClient = null
-  try { queryClient = useQueryClient() } catch (_) { /* host without a shared client: chip refreshes on its own schedule */ }
+  let qcErr = ''
+  try { queryClient = useQueryClient() } catch (err) { qcErr = String(err && err.message ? err.message : err) }
   const session = (props && props.session) || {}
   const sessionKey = session.sessionKey || props.sessionKey || props.session_key || ''
   const onClose = props && typeof props.onClose === 'function' ? props.onClose : () => {}
 
   useEffect(() => {
-    store.setQueryClient(queryClient)
+    store.setQueryClient(queryClient, qcErr)
     const now = Date.now()
     if (now - lastToggle < 400) { onClose(); return }
     lastToggle = now

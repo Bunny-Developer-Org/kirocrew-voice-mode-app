@@ -52,7 +52,13 @@ export function reduce(s, e) {
   }
 }
 
-export function setQueryClient(qc) { if (qc && typeof qc.invalidateQueries === 'function') queryClient = qc }
+let qcError = ''
+let refreshes = 0
+export function setQueryClient(qc, err) {
+  if (qc && typeof qc.invalidateQueries === 'function') queryClient = qc
+  else if (err) qcError = String(err).slice(0, 120)
+}
+export function chipDiag() { return { qc: !!queryClient, refreshes, err: qcError } }
 
 // Ask the host to re-read the chip status (colour + detail). Throttled so a level change cannot flood the route.
 let chipTimer = null
@@ -64,13 +70,18 @@ export function refreshChip() {
   chipTimer = setTimeout(() => {
     chipTimer = null
     chipLast = Date.now()
-    try { queryClient.invalidateQueries({ queryKey: CHIP_QUERY }) } catch (_) { /* never break audio */ }
+    refreshes += 1
+    try {
+      // refetchType 'all': re-read even when the host marks the chip query inactive between renders.
+      queryClient.invalidateQueries({ queryKey: CHIP_QUERY, refetchType: 'all' })
+    } catch (err) { qcError = String(err && err.message ? err.message : err).slice(0, 120) }
   }, wait)
 }
 
 function onEvent(e) {
   set(reduce(state, e))
   if (e.t === 'chip' || e.t === 'closed' || e.t === 'socket_closed' || e.t === 'error' || e.t === 'state') refreshChip()
+  if ((e.t === 'chip' || e.t === 'state') && client) client.sendJson({ t: 'diag', ...chipDiag() })
   if (e.t === 'closed' || e.t === 'socket_closed') cleanup()
 }
 

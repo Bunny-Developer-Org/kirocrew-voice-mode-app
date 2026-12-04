@@ -66,6 +66,7 @@ class GeminiProvider(Provider):
         self, *, api_key: str, connector: Connector, instructions_for: "callable",
         tools: list[dict[str, Any]], language: str = "en-US", voice: str = "",
         language_method: str = "context_update", schema_field: str = "parameters",
+        transcription_languages: list[str] | None = None,
     ) -> None:
         self._key = api_key
         self._connector = connector
@@ -75,6 +76,7 @@ class GeminiProvider(Provider):
         self._voice = voice or DEFAULT_VOICE
         self.language_method = language_method
         self._schema_field = schema_field
+        self._extra_langs = list(transcription_languages or [])
         self._ready = False  # True only between setupComplete and the next reconnect
         self._sock: Socket | None = None
         self._it: Any = None
@@ -97,12 +99,19 @@ class GeminiProvider(Provider):
                 },
                 "systemInstruction": {"parts": [{"text": self._instructions_for(self._language)}]},
                 "tools": [{"functionDeclarations": function_declarations(self._tools, self._schema_field)}],
-                "inputAudioTranscription": {},
+                # languageCodes: "BCP-47 language codes providing hints about the languages present in the audio.
+                # If omitted or empty, defaults to automatic language detection." (Live API reference,
+                # AudioTranscriptionConfig, fetched 2026-12-04). Without a hint a short English utterance was
+                # transcribed as Dutch ("Heiligen"). The current language goes first; the owner's others follow.
+                "inputAudioTranscription": {"languageCodes": self._hint_languages()},
                 "outputAudioTranscription": {},
                 "sessionResumption": resumption,
                 "contextWindowCompression": {"slidingWindow": {}},
             }
         }
+
+    def _hint_languages(self) -> list[str]:
+        return list(dict.fromkeys([self._language, *self._extra_langs]))[:4]
 
     async def connect(self) -> None:
         import json

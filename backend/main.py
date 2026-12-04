@@ -48,10 +48,13 @@ VENDOR_HOSTS = ("generativelanguage.googleapis.com", "api.x.ai")
 
 
 def build_provider(name: str, *, api_key: str, instructions_for: Any, tools: list[dict[str, Any]],
-                   language: str, voice: str) -> Provider:
-    cls = GeminiProvider if name == "gemini" else GrokProvider
-    return cls(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,
-               tools=tools, language=language, voice=voice)
+                   language: str, voice: str, transcription_languages: list[str] | None = None) -> Provider:
+    if name == "gemini":
+        return GeminiProvider(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,
+                              tools=tools, language=language, voice=voice,
+                              transcription_languages=transcription_languages)
+    return GrokProvider(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,
+                        tools=tools, language=language, voice=voice)
 
 
 async def aiohttp_transport(method: str, url: str, *, headers: dict[str, str] | None = None,
@@ -91,6 +94,7 @@ class Ctx:
         self.tickets = auth.TicketStore()
         self.ws_open = False  # one page socket (one vendor session) per backend
         self.ws_conn: web.WebSocketResponse | None = None
+        self.last_status_log: tuple[str, str, str] | None = None
         self.current: VoiceSession | None = None  # the open page socket's conversation, for the chip status
         self.last_session: VoiceSession | None = None  # kept after close so a failure stays visible on the chip
         self.v2_cache = auth.ReplayCache()
@@ -241,10 +245,14 @@ async def status(request: web.Request) -> web.Response:
     asked = slot_key(request.query.get("session_key", ""))
     sess = ctx.current or ctx.last_session
     focus = sess.broker.focus_key if sess is not None and sess.broker is not None else getattr(sess, "focus", "")
-    if sess is not None and asked and focus == asked:
-        view = sess.chip_status()
-        if not (view["voice"] == "idle" and not has_key):
-            return _json(view)
+    view = sess.chip_status() if sess is not None and asked and focus == asked else None
+    voice = view["voice"] if view else ("nokey" if not has_key else "idle")
+    sig = (asked, focus, voice)
+    if sig != ctx.last_status_log:  # one line per change, so a chip that never updates can be traced
+        ctx.last_status_log = sig
+        log.info("chip status read: asked=...%s focus=...%s -> %s", asked[-8:], (focus or "")[-8:], voice)
+    if view is not None and not (view["voice"] == "idle" and not has_key):
+        return _json(view)
     if not has_key:
         return _json({"state": "warn", "tooltip": "Voice: no API key set. Click Talk to open the Voice settings.",
                       "detail": "no key", "voice": "nokey"})
