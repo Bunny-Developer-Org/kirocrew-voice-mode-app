@@ -1,0 +1,125 @@
+// Shared voice controls: the session-chip popover, the side-panel tab and the app page's Talk tab all render this.
+// State lives in voice-store.mjs, so closing a popover does not end the conversation.
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import * as store from './voice-store.mjs'
+
+const h = React.createElement
+const CONFIRM_DELAY_MS = 1500
+const box = { border: '1px solid rgba(128,128,128,.35)', borderRadius: 8, padding: 10, marginBottom: 8 }
+const row = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }
+const btn = { padding: '5px 10px', borderRadius: 6, border: '1px solid rgba(128,128,128,.5)', cursor: 'pointer', background: 'transparent', color: 'inherit' }
+const LS_MIC = 'voice-mode.micDeviceId'
+const clip = (t, n) => (t.length > n ? '…' + t.slice(-n) : t)
+
+export function useVoiceState() {
+  return useSyncExternalStore(store.subscribe, store.getState, store.getState)
+}
+
+function median(a) { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
+
+export function ConfirmCard({ pending }) {
+  // The confirm button arms only after the SAME card has been on screen for 1.5 s; a new card re-arms the delay.
+  const [armedId, setArmedId] = useState('')
+  const id = pending ? pending.pendingId : ''
+  useEffect(() => {
+    setArmedId('')
+    if (!id) return undefined
+    const t = setTimeout(() => setArmedId(id), CONFIRM_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [id])
+  if (!pending) return null
+  const armed = armedId === id
+  return h('div', { style: { ...box, borderColor: '#d90' }, role: 'alertdialog', 'aria-label': 'Confirm message' },
+    h('div', null, h('b', null, 'Send to: '), pending.title, ` (session …${pending.keyTail})`),
+    pending.targetPendingApproval && h('div', { style: { color: '#c60' } }, 'Warning: this session is waiting for an approval.'),
+    h('pre', { style: { whiteSpace: 'pre-wrap', margin: '6px 0', maxHeight: 160, overflow: 'auto' } }, pending.text),
+    h('div', { style: row },
+      // Only the backend's `sent` / `pending_cleared` / `error` events clear the card, never the click itself.
+      h('button', { style: btn, disabled: !armed, onClick: (ev) => { store.confirm(ev.nativeEvent) } }, armed ? 'Confirm send' : 'Confirm send (wait…)'),
+      h('button', { style: btn, onClick: () => store.reject() }, 'Cancel')))
+}
+
+/**
+ * props: api (scoped client), sessionKey (focus session, '' on the app page), navigate (host navigate fn),
+ *        compact (popover), autoStart (start once when mounted), allowProviderChoice (app page).
+ */
+export function VoiceControls({ api, sessionKey = '', navigate, compact = false, autoStart = false, allowProviderChoice = false }) {
+  const v = useVoiceState()
+  const [settings, setSettings] = useState(null)
+  const [loadErr, setLoadErr] = useState('')
+  const [provider, setProvider] = useState('')
+  const [halfDuplex, setHalfDuplex] = useState(false)
+  const autoRef = useRef(false)
+  const active = store.isActive(v)
+
+  useEffect(() => { store.ensureSession(sessionKey) }, [sessionKey])
+  useEffect(() => { if (autoStart) store.clearError() }, [autoStart]) // a stale error from an earlier run must not block the in-place start
+  useEffect(() => {
+    let alive = true
+    store.loadSettings(api, true).then((s) => { if (alive) { setSettings(s); setProvider((p) => p || s.config.provider) } })
+      .catch((e) => { if (alive) setLoadErr(String(e && e.message ? e.message : e)) })
+    return () => { alive = false }
+  }, [api])
+
+  // Space = push to talk (speakers/half-duplex), only while a conversation is active.
+  useEffect(() => {
+    if (!active) return undefined
+    const down = (e) => { if (e.code === 'Space' && !e.repeat && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) store.ptt(true) }
+    const up = (e) => { if (e.code === 'Space') store.ptt(false) }
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up)
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
+  }, [active])
+
+  const keyOk = !!settings && (provider === 'test' || (settings.keys[provider] && settings.keys[provider].set))
+  const start = useCallback(() => {
+    if (!settings) return
+    store.start({
+      api, provider, sessionKey, halfDuplex,
+      audio: { deviceId: localStorage.getItem(LS_MIC) || '', echoCancellation: true },
+    })
+  }, [api, settings, provider, sessionKey, halfDuplex])
+
+  // Chip click = start in place (once per mount, only when everything needed is present).
+  useEffect(() => {
+    if (autoStart && !autoRef.current && settings && provider && keyOk && !active && !v.error) { autoRef.current = true; start() }
+  }, [autoStart, settings, provider, keyOk, active, v.error, start])
+
+  const openSettings = () => navigate && navigate('/apps/voice-mode?tab=settings')
+  const med = median(v.ttfa)
+  const speakers = settings && settings.config.audioOutput === 'speakers'
+  const recent = v.lines.slice(-(compact ? 3 : 8))
+
+  if (loadErr) return h('div', { role: 'alert', style: { ...box, color: '#c33' } }, 'Voice backend not reachable: ' + loadErr)
+  if (!settings) return h('div', { style: { padding: 10, opacity: .7 } }, 'Loading…')
+  if (!keyOk && !active) {
+    return h('div', { style: box },
+      h('div', null, `No API key set for ${provider}.`),
+      h('button', { style: { ...btn, marginTop: 6 }, onClick: openSettings }, 'Open Voice settings'))
+  }
+  return h('div', { style: compact ? { padding: 10 } : null },
+    h('div', { style: row },
+      allowProviderChoice && h('select', { value: provider, onChange: (e) => setProvider(e.target.value), disabled: active },
+        h('option', { value: 'gemini' }, 'Gemini 4 Live'),
+        h('option', { value: 'grok' }, 'Grok Voice 3.0'),
+        h('option', { value: 'test' }, 'Test tone (no key)')),
+      speakers && h('label', null, h('input', { type: 'checkbox', checked: halfDuplex, disabled: active, onChange: (e) => setHalfDuplex(e.target.checked) }), ' half-duplex'),
+      active
+        ? h('button', { style: btn, onClick: () => store.stop('stopped') }, 'Stop')
+        : h('button', { style: btn, onClick: start, disabled: !keyOk }, 'Start'),
+      provider === 'test' && active && h('button', { style: btn, onClick: () => store.tone() }, 'Play tone')),
+    h('div', { style: { opacity: .85 }, 'aria-live': 'polite' },
+      v.starting ? 'Connecting…' : active ? (v.status === 'reconnecting' ? 'Reconnecting…' : 'Listening') : 'Idle',
+      v.tool ? ` (tool: ${v.tool})` : '', sessionKey ? '' : ' · all sessions'),
+    sessionKey && h('div', { style: { opacity: .6, fontSize: 11 } }, `Attached to this session (…${sessionKey.slice(-8)})`),
+    v.stopReason && !active && h('div', { style: { opacity: .6, fontSize: 11 } }, `Ended: ${v.stopReason}`),
+    v.error && h('div', { role: 'alert', style: { color: '#c33' } }, v.error),
+    v.notice && h('div', { role: 'status' }, v.notice),
+    h(ConfirmCard, { pending: v.pending }),
+    recent.length > 0 && h('div', { style: { ...box, marginTop: 6 } },
+      recent.map((l, i) => h('div', { key: i }, h('b', null, l.role === 'user' ? 'You: ' : 'Voice: '), clip(l.text, compact ? 140 : 400)))),
+    !compact && v.mic && h('div', { style: { opacity: .7, fontSize: 12 } },
+      `Mic: echoCancellation=${v.mic.echoCancellation} noiseSuppression=${v.mic.noiseSuppression} autoGain=${v.mic.autoGainControl} rate=${v.mic.sampleRate}`),
+    !compact && v.echo && h('div', { style: { opacity: .7, fontSize: 12 } }, `Uplink: ${v.echo.bytes} bytes / ${v.echo.frames} frames`),
+    !compact && med !== null && h('div', { style: { opacity: .7, fontSize: 12 } }, `Time to first audio (approx., includes end-of-speech wait): median ${med} ms over ${v.ttfa.length}`),
+    v.meter && h('div', { style: { opacity: .6, fontSize: 11 } }, `Today: ${v.meter.minutesToday} / ${v.meter.capMinutes} min`))
+}

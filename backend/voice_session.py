@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import struct
 import time
 from typing import Any, Awaitable, Callable, Protocol
@@ -48,8 +49,15 @@ def tone_frames(seconds: float = 1.5, rate: int = 24000, hz: float = 1000.0, fra
     return [struct.pack(f"<{len(chunk)}h", *chunk) for chunk in (samples[i:i + per] for i in range(0, n, per))]
 
 
-def instructions_for(language: str) -> str:
-    return SYSTEM_INSTRUCTION.format(language=language)
+FOCUS_INSTRUCTION = (
+    " You are attached to ONE session, the owner's current session. Every tool acts on it; omit the session argument or say 'current'. "
+    "Other sessions are not reachable, so if asked, say the owner can allow that in the Voice settings."
+)
+_SESSION_KEY_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,200}$")
+
+
+def instructions_for(language: str, locked: bool = False) -> str:
+    return SYSTEM_INSTRUCTION.format(language=language) + (FOCUS_INSTRUCTION if locked else "")
 
 
 class VoiceSession:
@@ -150,6 +158,8 @@ class VoiceSession:
         cfg = self._settings.get_config()
         name = msg.get("provider") or cfg["provider"]
         focus = msg.get("sessionKey") if isinstance(msg.get("sessionKey"), str) else ""
+        if focus and not _SESSION_KEY_RE.match(focus):
+            return await self._err("invalid session key")
         if name == "test":
             self._mode = "test"
             self._reset_counters()
@@ -164,11 +174,13 @@ class VoiceSession:
             return await self._err(f"no API key set for {name}")
         self.broker = Broker(
             self._gw, emit=self._page.send_json, on_language=self._on_language, on_stop=self._on_stop,
-            focus_key=focus, clock=self._clock,
+            focus_key=focus, allow_other_sessions=bool(cfg["allowOtherSessions"]), clock=self._clock,
         )
         self._half_duplex = cfg["audioOutput"] == "speakers" and msg.get("halfDuplex") is True
+        locked = self.broker.locked
         provider = self._factory(
-            name, api_key=key, instructions_for=instructions_for, tools=TOOL_DECLARATIONS,
+            name, api_key=key, instructions_for=lambda lang: instructions_for(lang, locked),
+            tools=TOOL_DECLARATIONS,
             language=cfg["language"], voice=cfg["voice"],
         )
         try:

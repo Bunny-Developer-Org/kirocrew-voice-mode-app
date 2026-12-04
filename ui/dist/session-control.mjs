@@ -1,18 +1,17 @@
-// Session control chip (contributes.sessionControls): "Talk to this session".
-// Opens the Voice page with the session focused; the page owns mic and socket, so one
-// mic stream exists at a time. The host passes the active session identity as props
-// (key name `sessionKey` per the contribution docs; `session_key` accepted defensively).
+// Session control (contributes.sessionControls): the "Talk" chip in the composer bar.
+// The host opens this module as a POPOVER above the chip (fixed, up to 340 px wide, closes on outside click or Esc) and
+// renders the default export with props { session: { sessionKey }, onClose }. [code: static/dist main chunk, uae()]
+// Opening it starts the conversation for THAT session in place. The conversation lives in voice-store.mjs, so
+// closing the popover does not end it; reopening shows the live state, and the Stop button ends it.
 import React from 'react'
-import { useNavigate } from '@kirocrew/app-sdk'
+import { useAppApi, useNavigate } from '@kirocrew/app-sdk'
+import { VoiceControls } from './voice-ui.mjs'
 
-export default function TalkChip(props) {
+export default function TalkPopover(props) {
+  const api = useAppApi()
   const navigate = useNavigate()
-  const key = props.sessionKey || props.session_key || ''
-  return React.createElement('button', {
-    type: 'button',
-    title: 'Talk to this session',
-    'aria-label': 'Talk to this session',
-    style: { background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: '2px 6px' },
-    onClick: () => navigate('/apps/voice-mode' + (key ? '?session=' + encodeURIComponent(key) : '')),
-  }, 'Talk')
+  const session = (props && props.session) || {}
+  const sessionKey = session.sessionKey || props.sessionKey || props.session_key || ''
+  return React.createElement('div', { style: { width: '100%' } },
+    React.createElement(VoiceControls, { api, sessionKey, navigate, compact: true, autoStart: true }))
 }

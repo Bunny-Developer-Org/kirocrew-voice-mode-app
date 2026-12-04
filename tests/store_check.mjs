@@ -1,0 +1,36 @@
+// Runs the real voice-store.mjs under node with minimal browser stubs. Exit code 0 = all checks passed.
+import assert from 'node:assert/strict'
+
+const listeners = {}
+globalThis.window = { location: { pathname: '/chat/a' }, addEventListener: (n, f) => { listeners[n] = f }, removeEventListener: (n) => { delete listeners[n] } }
+globalThis.localStorage = { getItem: () => '' }
+const store = await import('../ui/dist/voice-store.mjs')
+
+// reducer
+let s = { ...store.getState() }
+s = store.reduce(s, { t: 'transcript', role: 'assistant', text: 'hel' })
+s = store.reduce(s, { t: 'transcript', role: 'assistant', text: 'lo' })
+assert.equal(s.lines.length, 1); assert.equal(s.lines[0].text, 'hello')
+s = store.reduce(s, { t: 'transcript', role: 'user', text: 'how', cumulative: true })
+s = store.reduce(s, { t: 'transcript', role: 'user', text: 'how are', cumulative: true })
+assert.equal(s.lines.at(-1).text, 'how are')
+s = store.reduce(s, { t: 'pending', pendingId: 'p1', nonce: 'n', title: 'T', text: 'x', keyTail: 'abcd1234' })
+assert.equal(s.pending.pendingId, 'p1'); assert.ok(s.pendingShownAt > 0)
+s = store.reduce(s, { t: 'pending_cleared', pendingId: 'other' }); assert.ok(s.pending, 'other id must not clear the card')
+s = store.reduce(s, { t: 'pending_cleared', pendingId: 'p1' }); assert.equal(s.pending, null)
+s = store.reduce(s, { t: 'pending', pendingId: 'p2', nonce: 'n', title: 'T', text: 'x' })
+s = store.reduce(s, { t: 'closed', reason: 'idle' })
+assert.equal(s.pending, null); assert.equal(s.status, 'idle'); assert.equal(s.stopReason, 'idle')
+
+// start failure path: no WebSocket in node -> error is reported, state is clean, nothing is left running
+const api = { post: async () => ({ port: 1, ticket: 't' }), get: async () => ({}) }
+await store.start({ api, provider: 'test', sessionKey: 'dashboard:chat-1' })
+assert.equal(store.isActive(), false)
+assert.ok(store.getState().error, 'start failure must surface an error')
+assert.equal(listeners.pagehide, undefined, 'pagehide listener removed after a failed start')
+
+// ensureSession and stop are safe when idle
+store.ensureSession('other'); store.stop('x')
+assert.equal(store.isActive(), false)
+store.clearError(); assert.equal(store.getState().error, '')
+console.log('store checks ok')

@@ -222,8 +222,10 @@ async def status(request: web.Request) -> web.Response:
     await guard(request, ctx, owner=False)
     cfg = ctx.settings.get_config()
     has_key = ctx.settings.public_view().get(cfg["provider"], {}).get("set", False)
+    # `?session_key=` (added by the dashboard chip) is not needed here; detail is the short text on the chip.
     return _json({"state": "ok" if has_key else "warn",
-                  "tooltip": "Voice ready" if has_key else "Voice: no API key set"})
+                  "tooltip": "Voice ready" if has_key else "Voice: no API key set",
+                  "detail": "" if has_key else "no key"})
 
 
 class _WsPage:

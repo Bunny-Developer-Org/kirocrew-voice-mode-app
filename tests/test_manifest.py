@@ -26,7 +26,9 @@ class ManifestStaticTests(unittest.TestCase):
         self.assertTrue((ROOT / "ui" / M["ui"]["entry"]).is_file())
         for c in M["contributes"]["sessionControls"]:
             self.assertTrue((ROOT / "ui" / c["entryPoint"]).is_file())
-        for f in ("capture-worklet.js", "playback-worklet.js", "voice-client.mjs"):
+        for tab in M["contributes"]["panelTabs"]:
+            self.assertTrue((ROOT / "ui" / tab["entry"]).is_file(), tab["id"])
+        for f in ("capture-worklet.js", "playback-worklet.js", "voice-client.mjs", "voice-store.mjs", "voice-ui.mjs", "panel.mjs"):
             self.assertTrue((ROOT / "ui" / "dist" / f).is_file(), f)
 
     def test_ui_imports_only_host_modules_and_siblings(self):
@@ -54,10 +56,50 @@ class ManifestStaticTests(unittest.TestCase):
         self.assertRegex(src, r"msg\.t === 'closed'\) \{ this\.stopMic\(\)")
 
     def test_confirm_button_is_delayed_and_not_cleared_optimistically(self):
-        src = (ROOT / "ui" / "dist" / "index.mjs").read_text()
-        self.assertIn("1500", src)
+        src = (ROOT / "ui" / "dist" / "voice-ui.mjs").read_text()
+        self.assertIn("CONFIRM_DELAY_MS = 1500", src)
         self.assertIn("disabled: !armed", src)
-        self.assertNotIn("client.confirm(state.pending, ev.nativeEvent)) dispatch", src)
+        self.assertIn("store.confirm(ev.nativeEvent)", src)
+        self.assertNotRegex(src, r"confirm\([^)]*\)\)\s*(dispatch|store\.set)")
+        self.assertIn("keyTail", src)
+        self.assertIn("targetPendingApproval", src)
+
+    def test_all_three_surfaces_share_one_store_and_one_ui(self):
+        for name in ("session-control.mjs", "panel.mjs", "index.mjs"):
+            self.assertIn("voice-ui.mjs", (ROOT / "ui" / "dist" / name).read_text(), name)
+        self.assertNotIn("new VoiceClient", (ROOT / "ui" / "dist" / "index.mjs").read_text())
+        self.assertEqual((ROOT / "ui" / "dist" / "voice-ui.mjs").read_text().count("new VoiceClient"), 0)
+        self.assertEqual((ROOT / "ui" / "dist" / "voice-store.mjs").read_text().count("new VoiceClient"), 1)
+
+    def test_chip_reads_the_session_from_the_host_props_and_starts_in_place(self):
+        src = (ROOT / "ui" / "dist" / "session-control.mjs").read_text()
+        self.assertIn("props.session", src)  # host renders the module with { session: { sessionKey }, onClose }
+        self.assertIn("autoStart: true", src)
+        self.assertNotIn("navigate('/apps/voice-mode' +", src, "the chip no longer navigates away to start")
+        self.assertIn("compact: true", src)
+
+    def test_panel_tab_gets_its_session_from_app_info(self):
+        src = (ROOT / "ui" / "dist" / "panel.mjs").read_text()
+        self.assertIn("useAppInfo", src)
+        self.assertIn("info.session.sessionKey", src)
+        self.assertNotIn("autoStart", src)
+
+    def test_store_releases_the_mic_on_every_exit_path(self):
+        src = (ROOT / "ui" / "dist" / "voice-store.mjs").read_text()
+        for needle in ("e.t === 'closed' || e.t === 'socket_closed'", "pagehide", "window.location.pathname !== startPath",
+                       "'session changed'", "c.close()", "clearInterval(navTimer)"):
+            self.assertIn(needle, src, needle)
+
+    def test_panel_tab_declaration_matches_platform_rules(self):
+        for tab in M["contributes"]["panelTabs"]:
+            self.assertEqual(len(M["contributes"]["panelTabs"]), 1)
+            for field in ("id", "title", "menuLabel", "entry"):  # the host ignores a tab missing any of these
+                self.assertTrue(tab.get(field), field)
+
+    def test_settings_page_has_allow_other_sessions_default_off_and_tab_param(self):
+        src = (ROOT / "ui" / "dist" / "index.mjs").read_text()
+        self.assertIn("allowOtherSessions", src)
+        self.assertIn("get('tab') === 'settings'", src)
 
     def test_confirm_requires_a_trusted_click(self):
         src = (ROOT / "ui" / "dist" / "voice-client.mjs").read_text()

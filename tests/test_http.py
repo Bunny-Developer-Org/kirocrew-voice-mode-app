@@ -93,6 +93,19 @@ class RouteAuthTests(HttpBase):
         self.assertEqual(data["port"], 8123)
         self.assertGreaterEqual(len(data["ticket"]), 43)
 
+    async def test_status_route_for_the_chip_with_session_key_query(self):
+        t = "/api/status?session_key=dashboard:chat-2-1787502679"
+        self.assertEqual((await self.client.get(t)).status, 401)
+        r = await self.client.get(t, headers=signed("GET", t, principal=False))
+        data = await r.json()
+        self.assertEqual((data["state"], data["detail"]), ("warn", "no key"))
+        self.assertLessEqual(len(data["tooltip"]), 200)
+        self.settings.set_key("gemini", KEY)
+        r = await self.client.get(t, headers=signed("GET", t, principal=False))
+        data = await r.json()
+        self.assertEqual((data["state"], data["detail"]), ("ok", ""))
+        self.assertNotIn(KEY, json.dumps(data))
+
     async def test_status_chip(self):
         r = await self.client.get("/api/status", headers=signed("GET", "/api/status", principal=False))
         self.assertEqual((await r.json())["state"], "warn")

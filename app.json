@@ -35,6 +35,16 @@
     "pages": [{ "route": "/apps/voice-mode", "label": "Voice", "icon": "AudioLines" }]
   },
   "contributes": {
+    "panelTabs": [
+      {
+        "id": "voice",
+        "title": "Voice",
+        "menuLabel": "Voice Mode",
+        "menuDescription": "Talk to this session: live voice conversation, transcript and send confirmation.",
+        "icon": "AudioLines",
+        "entry": "dist/panel.mjs"
+      }
+    ],
     "sessionControls": [
       {
         "id": "talk",
