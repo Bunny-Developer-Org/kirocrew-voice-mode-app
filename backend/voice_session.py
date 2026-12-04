@@ -24,7 +24,12 @@ from typing import Any, Awaitable, Callable, Protocol
 from .broker import RELAY_INSTRUCTION, SYSTEM_INSTRUCTION, TOOL_DECLARATIONS, Broker, fence
 from .relay import Turns
 from .watcher import Announcement, RelayWatcher
+import logging
+
 from .gateway import GatewayPort, slot_key
+
+log = logging.getLogger("voice-mode")
+
 from .providers.base import (
     AudioOut, Closed, GoAway, Interrupted, Provider, ProviderError, Resumable,
     ToolCall, ToolCancel, Transcript, TurnComplete,
@@ -61,6 +66,22 @@ FOCUS_INSTRUCTION = (
     "Other sessions are not reachable, so if asked, say the owner can allow that in the Voice settings."
 )
 _SESSION_KEY_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,200}$")
+
+
+def describe_exc(exc: BaseException) -> str:
+    """Exception class plus a vendor WebSocket close code/reason when there is one (never headers or keys)."""
+    out = type(exc).__name__
+    rcvd = getattr(exc, "rcvd", None)
+    code = getattr(rcvd, "code", None) if rcvd is not None else getattr(exc, "close_code", None)
+    reason = getattr(rcvd, "reason", None) if rcvd is not None else getattr(exc, "close_reason", None)
+    if code:
+        out += f" {code}"
+    if reason:
+        out += f" {str(reason)[:100]}"
+    elif str(exc):
+        out += f": {str(exc)[:120]}"
+    from .broker import scrub  # vendor reasons never carry the key; scrub anyway (credential shapes, bearer)
+    return scrub(out)
 
 
 def instructions_for(language: str, locked: bool = False, relay: bool = False) -> str:
@@ -221,6 +242,7 @@ class VoiceSession:
         """Report a vendor-side failure once and end the session; never raise into the page socket."""
         if not self.active or self._failing:
             return
+        log.info("voice connection failed: %s", kind)
         self._failing = True
         await self._err(f"voice connection failed: {kind}")
         self._spawn(self.stop("provider_closed"))
@@ -247,6 +269,7 @@ class VoiceSession:
             return await self._err("daily minute cap reached")
         key = self._settings.get_key(name)
         if not key:
+            log.info("voice start refused: no API key for %s", name)
             return await self._err(f"no API key set for {name}")
         # Relay mode: started for ONE session. The owner's own transcript becomes the prompt; the model only decides when.
         self._turns = Turns(clock=self._clock) if focus else None
@@ -275,7 +298,9 @@ class VoiceSession:
             await provider.close()
             self.broker = None
             self._mode = ""
-            await self._err(f"could not connect to {name}: {type(exc).__name__}")
+            why = describe_exc(exc)
+            log.info("voice start failed: provider=%s focused=%s: %s", name, bool(focus), why)
+            await self._err(f"could not connect to {name}: {why}")
             return await self.refresh_chip()
         if self._mode != "starting":  # the owner clicked stop while we were connecting
             await provider.close()
@@ -287,6 +312,7 @@ class VoiceSession:
         self._pump = asyncio.create_task(self._pump_events(provider))
         self._watch = asyncio.create_task(self._watchdog())
         await self._page.send_json({"t": "state", "state": "listening", "provider": name})
+        log.info("voice started: provider=%s focused=%s", name, bool(focus))
         self.last_error, self.last_error_at = "", -1e9
         await self.refresh_chip()
 
@@ -318,6 +344,7 @@ class VoiceSession:
         if self.broker:
             self.broker.close()
         self.broker = None
+        log.info("voice stopped: %s", reason)
         if reason in ("provider_closed", "daily_cap"):
             self._note_error(self.last_error or reason.replace("_", " "))
         await self._page.send_json({"t": "closed", "reason": reason})
@@ -404,17 +431,19 @@ class VoiceSession:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            await self._fail_provider(type(exc).__name__)
+            await self._fail_provider(describe_exc(exc))
         if self.active and self.provider is provider:
             self._spawn(self.stop("provider_closed"))
 
     # -- relay: result announcements ---------------------------------------------------
     async def _on_relayed(self, text: str, queued: bool, baseline: int | None, turn_id: int) -> None:
+        log.info("relay sent: turn=%s chars=%s queued=%s", turn_id, len(text), queued)
         if self._watcher is not None and self.broker is not None:
             self._watcher.note_relay(self.broker.focus_key, baseline)
             await self.refresh_chip()
 
     async def _on_relay_failed(self, message: str) -> None:
+        log.info("relay failed: %s", message[:160])
         provider = self.provider
         if provider is None or not self.active:
             return

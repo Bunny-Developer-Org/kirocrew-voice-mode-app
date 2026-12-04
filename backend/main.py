@@ -42,6 +42,7 @@ log = logging.getLogger("voice-mode")
 
 CTX_KEY: "web.AppKey[Ctx]" = web.AppKey("ctx", object)
 MAX_BODY = 64 * 1024
+REPLACED_CLOSE_CODE = 4001
 WS_MAX_MSG = 64 * 1024
 VENDOR_HOSTS = ("generativelanguage.googleapis.com", "api.x.ai")
 
@@ -89,6 +90,7 @@ class Ctx:
         self.transport = transport
         self.tickets = auth.TicketStore()
         self.ws_open = False  # one page socket (one vendor session) per backend
+        self.ws_conn: web.WebSocketResponse | None = None
         self.current: VoiceSession | None = None  # the open page socket's conversation, for the chip status
         self.last_session: VoiceSession | None = None  # kept after close so a failure stays visible on the chip
         self.v2_cache = auth.ReplayCache()
@@ -266,12 +268,24 @@ class _WsPage:
 async def ws_endpoint(request: web.Request) -> web.StreamResponse:
     ctx: Ctx = request.app[CTX_KEY]
     if not auth.allowed_ws_origin(request.headers.get("Origin"), ctx.gateway_origin):
+        log.info("ws refused: origin not allowed")
         raise _deny(403, "origin_not_allowed")
     ticket = auth.ticket_from_subprotocols(request.headers.get("Sec-WebSocket-Protocol"))
     if not ctx.tickets.consume(ticket):
+        log.info("ws refused: ticket invalid or expired")
         raise _deny(403, "ticket_invalid")
-    if ctx.ws_open:
-        raise _deny(409, "session_already_open")
+    if ctx.ws_open and ctx.ws_conn is not None:
+        # One conversation per backend, and the NEWEST owner-authenticated socket wins: a page left open (an app
+        # page, another tab, a socket the browser has not closed yet) must not block Talk in a session.
+        log.info("ws: replacing the open conversation with a new one")
+        old, old_session = ctx.ws_conn, ctx.current
+        if old_session is not None:
+            await old_session.stop("replaced")
+        await old.close(code=REPLACED_CLOSE_CODE, message=b"replaced by a newer Voice window")
+        for _ in range(40):  # the old handler's finally clears the slot
+            if not ctx.ws_open:
+                break
+            await asyncio.sleep(0.05)
     ctx.ws_open = True
     ws = web.WebSocketResponse(protocols=("vm.v1",), max_msg_size=WS_MAX_MSG, heartbeat=20)
     try:
@@ -279,6 +293,8 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
     except BaseException:
         ctx.ws_open = False
         raise
+    ctx.ws_conn = ws
+    log.info("ws accepted")
     session = VoiceSession(page=_WsPage(ws), settings=ctx.settings, gateway=ctx.gateway,
                            provider_factory=ctx.provider_factory)
     ctx.current = ctx.last_session = session
@@ -296,10 +312,13 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
             elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
                 break
     finally:
-        ctx.ws_open = False
+        if ctx.ws_conn is ws:
+            ctx.ws_open = False
+            ctx.ws_conn = None
         await session.close()
         if ctx.current is session:
             ctx.current = None
+        log.info("ws closed")
     return ws
 
 

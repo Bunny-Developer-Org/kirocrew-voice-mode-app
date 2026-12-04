@@ -51,4 +51,10 @@ await store.startFromChip({ api: { get: async () => ({ config: { provider: 'grok
   sessionKey: 'dashboard:chat-1', navigate: (p) => { went = p }, notify: (m) => { note = m } })
 assert.equal(went, '/apps/voice-mode?tab=settings'); assert.ok(note.includes('no API key'))
 assert.equal(store.isActive(), false)
+// placeOf: session switches keep the path /chat; the sid is part of the place
+assert.equal(store.placeOf({ pathname: '/chat', search: '?sid=chat-1&x=2' }), '/chat?sid=chat-1')
+assert.equal(store.placeOf({ pathname: '/apps/voice-mode', search: '' }), '/apps/voice-mode')
+// socket closed by a newer window: explain it
+let r = store.reduce({ ...store.getState() }, { t: 'socket_closed', code: 4001 })
+assert.ok(r.error.includes('newer window'))
 console.log('store checks ok')

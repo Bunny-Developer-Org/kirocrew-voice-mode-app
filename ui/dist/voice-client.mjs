@@ -37,7 +37,7 @@ export class VoiceClient {
       ws.onerror = () => reject(new Error('could not open the voice socket (CSP, port or ticket)'))
     })
     ws.onmessage = (m) => this.onMessage(m)
-    ws.onclose = () => { this.emit({ t: 'socket_closed' }); this.teardownAudio() }
+    ws.onclose = (ev) => { this.emit({ t: 'socket_closed', code: ev && ev.code }); this.teardownAudio() }
     this.ws = ws
     await this.ensurePlayback()
   }

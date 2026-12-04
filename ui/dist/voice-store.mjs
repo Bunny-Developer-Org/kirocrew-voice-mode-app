@@ -35,7 +35,8 @@ export function reduce(s, e) {
     case 'turn_complete': return { ...s, lines: s.lines.map((l) => ({ ...l, done: true })) }
     case 'state': return { ...s, status: e.state, provider: e.provider, starting: false }
     case 'closed': return { ...s, status: 'idle', starting: false, pending: null, stopReason: e.reason || '' }
-    case 'socket_closed': return { ...s, status: 'idle', starting: false, pending: null }
+    case 'socket_closed': return { ...s, status: 'idle', starting: false, pending: null,
+      error: e.code === 4001 ? 'Voice moved to a newer window or session.' : s.error }
     case 'error': return { ...s, error: e.message }
     case 'pending': return { ...s, pending: e, pendingShownAt: Date.now() }
     case 'pending_cleared': return { ...s, pending: s.pending && s.pending.pendingId === e.pendingId ? null : s.pending }
@@ -89,12 +90,31 @@ export async function loadSettings(api, force = false) {
 export function clearError() { if (!isActive()) set({ error: '', notice: '', stopReason: '' }) }
 export function invalidateSettings() { settingsCache = null }
 
+// Where the conversation lives: the route path plus the session the dashboard shows (`/chat?sid=<slot key>`,
+// static/dist main chunk). Switching sessions keeps the path `/chat`, so the `sid` is part of the place.
+export function placeOf(loc) {
+  let sid = ''
+  try { sid = new URLSearchParams(loc.search || '').get('sid') || '' } catch (_) { sid = '' }
+  return loc.pathname + (sid ? '?sid=' + sid : '')
+}
+
 export async function start({ api, provider, sessionKey = '', halfDuplex = false, audio }) {
-  if (isActive()) return
+  if (isActive()) {
+    // Never a silent no-op: say why nothing started.
+    set({ error: 'Voice is already running' + (state.sessionKey ? ' for another session' : ' on the Voice page') + '; stop it first.' })
+    return
+  }
   set({ ...blank, ttfa: state.ttfa, starting: true, status: 'connecting', sessionKey })
   client = new VoiceClient({ api, onEvent })
-  startPath = window.location.pathname
-  navTimer = setInterval(() => { if (window.location.pathname !== startPath) stop('navigated away') }, NAV_POLL_MS)
+  startPath = placeOf(window.location)
+  navTimer = setInterval(() => {
+    const now = placeOf(window.location)
+    if (now === startPath) return
+    // A brand-new session gets its `sid` after creation: the same session settling its URL is not leaving it.
+    const slot = sessionKey.startsWith('dashboard:') ? sessionKey.slice('dashboard:'.length) : sessionKey
+    if (slot && now.endsWith('?sid=' + slot) && !startPath.includes('?sid=')) { startPath = now; return }
+    stop('navigated away')
+  }, NAV_POLL_MS)
   window.addEventListener('pagehide', onPageHide)
   try {
     await client.start({ provider, sessionKey, halfDuplex, audio })
@@ -133,7 +153,8 @@ export async function startFromChip({ api, sessionKey, navigate, notify }) {
 
 // A surface bound to session B asks for the store while it is attached to session A: end A first.
 export function ensureSession(key) {
-  if (isActive() && state.sessionKey && key && key !== state.sessionKey) stop('session changed')
+  // A conversation started on the Voice page has sessionKey '' and must also yield to a session's Talk chip.
+  if (isActive() && key !== state.sessionKey) stop('session changed')
 }
 
 export function confirm(event) {
