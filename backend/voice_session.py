@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import array
 import asyncio
+import json
 import math
 import re
 import struct
@@ -32,9 +33,18 @@ log = logging.getLogger("voice-mode")
 
 from .providers.base import (
     AudioOut, Closed, GoAway, Interrupted, Provider, ProviderError, Resumable,
-    ToolCall, ToolCancel, Transcript, TurnComplete,
+    ToolCall, ToolCancel, Transcript, TurnComplete, Usage, model_usage_key,
 )
+from .providers import gemini as _gemini_mod, grok as _grok_mod
 from .settings import Settings
+from . import usage as _usage
+
+USAGE_KEYS = {"gemini": model_usage_key("gemini", _gemini_mod.MODEL), "grok": model_usage_key("grok", _grok_mod.MODEL)}
+# How Gemini `usageMetadata` is accumulated. "per_turn": add the last report of each turn (Google staff guidance for
+# 3.8 Live, unverified for 4-live). "cumulative": add the delta against the previous report on the same socket.
+# The raw reports are logged once per session so a live session can settle which one is right.
+GEMINI_USAGE_MODE = "per_turn"
+USAGE_LOG_REPORTS = 2  # raw usage reports logged per session (numbers only)
 
 TICK_SECONDS = 10.0
 PLAYBACK_FALLBACK_SECONDS = 5.0  # max wait for the page's playback-idle report before response.create
@@ -110,6 +120,10 @@ class VoiceSession:
         self._calls: dict[str, asyncio.Task[None]] = {}
         self._watch_sleep = watch_sleep
         self.focus = ""
+        self._usage_key = ""
+        self._pending_usage: dict[str, Any] | None = None
+        self._usage_baseline: dict[str, Any] | None = None
+        self._usage_logged = 0
         self.chip_state = "idle"       # idle | connecting | listening | hearing | speaking | working | confirm | error
         self.last_error = ""
         self.last_error_at = -1e9
@@ -314,6 +328,9 @@ class VoiceSession:
             self.broker = None
             return await self.refresh_chip()
         self.provider, self._mode = provider, name
+        self._usage_key = USAGE_KEYS.get(name, name)
+        self._pending_usage, self._usage_baseline, self._usage_logged = None, None, 0
+        self._settings.update_usage(lambda d, day: _usage.add_session(d, day, self._usage_key))
         self._failing = False
         self._reset_counters()
         self._pump = asyncio.create_task(self._pump_events(provider))
@@ -332,6 +349,7 @@ class VoiceSession:
         if not self.active and self.provider is None:
             return
         self._flush_usage()
+        self._commit_usage()
         self._mode = ""
         watch, self._watch = self._watch, None
         if self._watcher is not None:
@@ -369,10 +387,34 @@ class VoiceSession:
         return await self.provider.update_language(tag)
 
     # -- usage / idle ------------------------------------------------------------------
+    # -- token usage ---------------------------------------------------------------------
+    def _on_usage(self, raw: dict[str, Any]) -> None:
+        if self._usage_logged < USAGE_LOG_REPORTS:
+            self._usage_logged += 1
+            numbers = {k: v for k, v in raw.items() if isinstance(v, (int, float, list, dict)) and not isinstance(v, bool)}
+            log.info("usage report %s/%s provider=%s: %s", self._usage_logged, USAGE_LOG_REPORTS, self._mode,
+                     json.dumps(numbers, separators=(",", ":"))[:1500])
+        if self._mode == "gemini":
+            self._pending_usage = raw  # the last report before turnComplete wins
+        elif self._usage_key:
+            key = self._usage_key
+            self._settings.update_usage(lambda d, day: _usage.add_reported(d, day, key, raw))
+
+    def _commit_usage(self) -> None:
+        raw, self._pending_usage = self._pending_usage, None
+        if raw is None or not self._usage_key:
+            return
+        counters = _usage.gemini_counters(raw)
+        if GEMINI_USAGE_MODE == "cumulative":
+            base, self._usage_baseline = self._usage_baseline, counters
+            counters = _usage.delta(counters, base) if base else counters
+        key = self._usage_key
+        self._settings.update_usage(lambda d, day: _usage.add_tokens(d, day, key, counters))
+
     def _flush_usage(self) -> None:
         now = self._clock()
         if self._mode not in ("", "test", "starting") and now > self._counted_until:
-            self._settings.add_usage(now - self._counted_until)
+            self._settings.add_usage(now - self._counted_until, key=self._usage_key or "legacy")
         self._counted_until = now
 
     async def tick(self) -> None:
@@ -414,7 +456,10 @@ class VoiceSession:
                     if self._turns is not None:
                         self._turns.seal()  # the owner started speaking again: later chunks are a new utterance
                     await self._page.send_json({"t": "interrupted"})
+                elif isinstance(ev, Usage):
+                    self._on_usage(ev.raw)
                 elif isinstance(ev, TurnComplete):
+                    self._commit_usage()
                     if self._turns is not None:
                         self._turns.seal()
                     await self._page.send_json({"t": "turn_complete"})
@@ -426,6 +471,8 @@ class VoiceSession:
                         if task:
                             task.cancel()  # the result is dropped; a pending send stays pending
                 elif isinstance(ev, GoAway):
+                    self._commit_usage()
+                    self._usage_baseline = None  # a new socket restarts any cumulative vendor counter
                     await self._page.send_json({"t": "state", "state": "reconnecting", "provider": self._mode})
                     await provider.reconnect()
                     await self._page.send_json({"t": "state", "state": "listening", "provider": self._mode})

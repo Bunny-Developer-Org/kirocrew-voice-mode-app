@@ -89,9 +89,21 @@ class Closed:
     pass
 
 
+@dataclass
+class Usage:
+    """A vendor usage report, raw (Gemini `usageMetadata`, Grok `response.done.response.usage`). Numbers only."""
+
+    raw: dict
+
+
+def model_usage_key(provider: str, model: str) -> str:
+    """`provider/model` key for usage.json and the price table (`models/gemini-4-live` -> `gemini/gemini-4-live`)."""
+    return f"{provider}/{model.split('/')[-1]}"
+
+
 Event = (
     AudioOut | Transcript | Interrupted | TurnComplete | ToolCall | ToolCancel
-    | GoAway | Resumable | ProviderError | Closed
+    | GoAway | Resumable | ProviderError | Closed | Usage
 )
 
 

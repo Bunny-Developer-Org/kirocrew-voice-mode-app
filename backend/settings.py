@@ -219,16 +219,37 @@ class Settings:
     def _today() -> str:
         return time.strftime("%Y-%m-%d")
 
-    def minutes_today(self) -> float:
+    def _read_usage(self) -> dict[str, Any]:
+        from . import usage as _usage
+
         try:
             raw = json.loads(self._usage_path.read_text("utf-8"))
-            return float(raw.get(self._today(), 0.0)) if isinstance(raw, dict) else 0.0
-        except (OSError, ValueError, TypeError):
-            return 0.0
+        except (OSError, ValueError):
+            raw = {}
+        return _usage.migrate(raw)
 
-    def add_usage(self, seconds: float) -> float:
+    def _write_usage(self, data: dict[str, Any]) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._atomic_write(self._usage_path, json.dumps(data, separators=(",", ":")), 0o600)
+
+    def update_usage(self, fn: Any) -> None:
+        """Read, change and write usage.json under the settings lock (fn receives (data, today))."""
         with self._lock:
-            total = self.minutes_today() + max(0.0, seconds) / 60.0
-            self.root.mkdir(parents=True, exist_ok=True)
-            self._atomic_write(self._usage_path, json.dumps({self._today(): round(total, 3)}), 0o600)
-            return total
+            data = self._read_usage()
+            fn(data, self._today())
+            self._write_usage(data)
+
+    def usage_data(self) -> dict[str, Any]:
+        return self._read_usage()
+
+    def minutes_today(self) -> float:
+        """All providers' minutes today (the daily cap), version-1 files included."""
+        from . import usage as _usage
+
+        return _usage.minutes_on(self._read_usage(), self._today())
+
+    def add_usage(self, seconds: float, key: str = "legacy") -> float:
+        from . import usage as _usage
+
+        self.update_usage(lambda d, day: _usage.add_minutes(d, day, key, max(0.0, seconds) / 60.0))
+        return self.minutes_today()
