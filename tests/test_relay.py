@@ -79,6 +79,15 @@ class TurnsTests(unittest.IsolatedAsyncioTestCase):
         g.on_user_text("next one", cumulative=True)
         self.assertEqual([x.text for x in g.turns], ["how are you", "next one"], "text after a final starts a new turn")
 
+    def test_restated_utterance_replaces_instead_of_duplicating(self):
+        t = self.make()
+        t.on_user_text("Uh, where can I find the full transcript of this")
+        t.on_user_text("Uh, where can I find the full transcript of this, uh, conversation?")
+        self.assertEqual([x.text for x in t.turns], ["Uh, where can I find the full transcript of this, uh, conversation?"])
+        t.on_user_text("where can I find the full transcript")  # an older, shorter restatement is ignored
+        self.assertEqual(len(t.turns), 1)
+        self.assertTrue(t.turns[0].text.endswith("conversation?"))
+
     def test_sealed_relayed_and_pause_start_new_turns(self):
         t = self.make()
         t.on_user_text("first")
