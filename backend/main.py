@@ -58,13 +58,23 @@ async def aiohttp_transport(method: str, url: str, *, headers: dict[str, str] | 
     import aiohttp
 
     timeout = aiohttp.ClientTimeout(total=20)
-    async with aiohttp.ClientSession(timeout=timeout) as s:
-        async with s.request(method, url, headers=headers, params=params, json=json) as r:
-            try:
-                data = await r.json(content_type=None)
-            except Exception:
-                data = None
-            return r.status, data
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.request(method, url, headers=headers, params=params, json=json) as r:
+                if "text/event-stream" in r.headers.get("Content-Type", ""):
+                    # Never read a stream to its end: POST /api/chat without ?ws=1 streams the whole turn
+                    # (dashboard/chat_api/chat_send.py, the SSE branch at the end of the handler).
+                    return r.status, {"stream": True}
+                try:
+                    data = await r.json(content_type=None)
+                except Exception:
+                    data = None
+                return r.status, data
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        from backend.gateway import GatewayError
+
+        raise GatewayError(f"{method} {url.split('?')[0].split('//', 1)[-1].split('/', 1)[-1][:60]} -> "
+                           f"{type(exc).__name__}", 0, "transport") from None
 
 
 class Ctx:

@@ -255,7 +255,8 @@ class VoiceSession:
         self.broker = Broker(
             self._gw, emit=self._page.send_json, on_language=self._on_language, on_stop=self._on_stop,
             focus_key=focus, allow_other_sessions=bool(cfg["allowOtherSessions"]), turns=self._turns,
-            confirm_relay=bool(cfg["confirmBeforeSending"]), on_relayed=self._on_relayed, sleep=self._relay_sleep,
+            confirm_relay=bool(cfg["confirmBeforeSending"]), on_relayed=self._on_relayed, on_relay_failed=self._on_relay_failed,
+            sleep=self._relay_sleep,
             clock=self._clock,
         )
         self._half_duplex = cfg["audioOutput"] == "speakers" and msg.get("halfDuplex") is True
@@ -412,6 +413,18 @@ class VoiceSession:
         if self._watcher is not None and self.broker is not None:
             self._watcher.note_relay(self.broker.focus_key, baseline)
             await self.refresh_chip()
+
+    async def _on_relay_failed(self, message: str) -> None:
+        provider = self.provider
+        if provider is None or not self.active:
+            return
+        try:
+            await provider.send_event("[SESSION EVENT] Your relay did not reach the session: " + fence(message, 200)
+                                      + " Tell the owner in one short sentence; do not retry unless asked.")
+            if not self._speaking:
+                await provider.playback_idle()
+        except Exception as exc:
+            await self._fail_provider(type(exc).__name__)
 
     async def _announce(self, ann: Announcement) -> None:
         provider = self.provider

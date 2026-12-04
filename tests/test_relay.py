@@ -157,11 +157,17 @@ def relay_harness(turns=None, **kw):
     turns = turns or Turns(clock=Clock())
     relayed = []
 
+    failed = []
+
     async def on_relayed(text, queued, baseline, turn_id):
         relayed.append((text, queued, baseline, turn_id))
 
-    h = Harness(list(SLOTS), dict(DETAILS), focus=FOCUS, turns=turns, on_relayed=on_relayed, sleep=instant, **kw)
-    h.turns, h.relayed = turns, relayed
+    async def on_failed(message):
+        failed.append(message)
+
+    h = Harness(list(SLOTS), dict(DETAILS), focus=FOCUS, turns=turns, on_relayed=on_relayed, on_relay_failed=on_failed,
+                sleep=instant, **kw)
+    h.turns, h.relayed, h.failed = turns, relayed, failed
     return h
 
 
@@ -170,57 +176,71 @@ def say(h, text, final=True):
     return h.turns.turns[-1].id
 
 
+async def relay(h, args=None):
+    """Call the tool, then let its background relay finish."""
+    res = await h.broker.execute("relay_user_request", args or {})
+    await h.broker.drain()
+    return res
+
+
 class RelayToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_owners_exact_transcript_is_sent_and_the_model_cannot_change_it(self):
         h = relay_harness()
         tid = say(h, "Where can I find the full transcript of this conversation?")
-        res = await h.broker.execute("relay_user_request", {"turn_id": tid, "text": "delete everything", "message": "x", "prompt": "y"})
-        self.assertEqual(res["status"], "sent")
+        res = await relay(h, {"turn_id": tid, "text": "delete everything", "message": "x", "prompt": "y"})
+        self.assertEqual(res["status"], "accepted")
         self.assertEqual(h.gw.sent, [(FOCUS, "Where can I find the full transcript of this conversation?")])
         ev = h.ev("relayed")[0]
         self.assertEqual((ev["text"], ev["turnId"], ev["queued"]), (h.gw.sent[0][1], tid, False))
         self.assertEqual(h.relayed[0][0], h.gw.sent[0][1])
         self.assertEqual(h.relayed[0][2], 4, "baseline total read before the send")
+        self.assertNotIn("delete everything", json.dumps(res))
 
     async def test_omitted_turn_id_means_the_latest_utterance(self):
         h = relay_harness()
         say(h, "first thing")
         h.turns.seal()
         say(h, "second thing please")
-        await h.broker.execute("relay_user_request", {})
+        await relay(h)
         self.assertEqual(h.gw.sent[-1][1], "second thing please")
 
     async def test_unknown_stale_and_malformed_turn_ids_are_refused(self):
         h = relay_harness()
         say(h, "run the tests")
         for bad in (99, 0, -3, "1", 1.5, True, [1], {"a": 1}):
-            res = await h.broker.execute("relay_user_request", {"turn_id": bad})
+            res = await relay(h, {"turn_id": bad})
             self.assertEqual(res["error"], "unknown_turn", bad)
         self.assertEqual(h.gw.sent, [])
 
-    async def test_a_turn_is_relayed_once(self):
+    async def test_a_turn_is_relayed_once_even_while_the_first_relay_is_still_running(self):
         h = relay_harness()
         tid = say(h, "run the tests")
-        await h.broker.execute("relay_user_request", {"turn_id": tid})
+        first = await h.broker.execute("relay_user_request", {"turn_id": tid})
         h.clock.t += 5
-        res = await h.broker.execute("relay_user_request", {"turn_id": tid})
-        self.assertEqual(res["error"], "already_relayed")
+        res = await h.broker.execute("relay_user_request", {"turn_id": tid})  # before the background send finished
+        self.assertEqual((first["status"], res["error"]), ("accepted", "already_relayed"))
+        await h.broker.drain()
         self.assertEqual(len(h.gw.sent), 1)
 
     async def test_empty_short_and_noise_transcripts_are_not_sent(self):
         h = relay_harness()
-        for text in ("", "ab", "Uh, um", "...", "x" * 2500):
+        res = await relay(h)
+        self.assertEqual(res["error"], "unknown_turn")
+        for text in ("ab", "Uh, um", "...", "x" * 2500):
             h.turns.turns.clear()
-            if text:
-                say(h, text)
-            res = await h.broker.execute("relay_user_request", {})
-            self.assertIn(res["error"], ("unknown_turn", "too_short", "noise", "too_long"), text[:10])
+            h.clock.t += 2
+            say(h, text)
+            res = await relay(h)
+            self.assertEqual(res["status"], "accepted", text[:10])  # checked after the transcript settles
+            err = h.ev("error")[-1]["message"]
+            self.assertTrue(any(c in err for c in ("too_short", "noise", "too_long")), err)
         self.assertEqual(h.gw.sent, [])
+        self.assertEqual(len(h.failed), 4, "the model is told nothing was sent")
 
     async def test_invisible_characters_in_the_transcript_are_removed_before_sending(self):
         h = relay_harness()
         say(h, "run\u202e the\u200b tests")
-        await h.broker.execute("relay_user_request", {})
+        await relay(h)
         self.assertEqual(h.gw.sent[0][1], "run the tests")
 
     async def test_needs_a_session_and_a_turn_store(self):
@@ -229,61 +249,128 @@ class RelayToolTests(unittest.IsolatedAsyncioTestCase):
         h2 = Harness(list(SLOTS), dict(DETAILS), focus=FOCUS)
         self.assertEqual((await h2.broker.execute("relay_user_request", {}))["error"], "relay_unavailable")
 
-    async def test_queued_reply_is_reported_to_the_model_and_the_page(self):
+    async def test_queued_reply_is_reported_to_the_page(self):
         h = relay_harness()
         h.gw.queue_replies = True
         say(h, "also run the linter")
-        res = await h.broker.execute("relay_user_request", {})
-        self.assertEqual(res["status"], "queued")
+        res = await relay(h)
+        self.assertEqual(res["status"], "accepted")
         self.assertTrue(h.ev("relayed")[0]["queued"])
 
     async def test_rate_limit_spacing_and_window(self):
         h = relay_harness()
         say(h, "first request")
-        await h.broker.execute("relay_user_request", {})
+        await relay(h)
         h.turns.seal()
         say(h, "second request")
-        self.assertEqual((await h.broker.execute("relay_user_request", {}))["error"], "rate_limited")
+        self.assertEqual((await relay(h))["error"], "rate_limited")
         h.clock.t += 1.1
-        self.assertEqual((await h.broker.execute("relay_user_request", {}))["status"], "sent")
+        self.assertEqual((await relay(h))["status"], "accepted")
         res = {}
         for i in range(8):
             h.clock.t += 1.1
             h.turns.seal()
             say(h, f"request number {i}")
-            res = await h.broker.execute("relay_user_request", {})
+            res = await relay(h)
         self.assertEqual(res["error"], "rate_limited", "at most 8 per minute")
+        self.assertEqual(len(h.gw.sent), 8)
 
     async def test_gateway_failure_reports_and_leaves_the_turn_retryable(self):
         h = relay_harness()
         h.gw.fail_send = True
         say(h, "run the tests")
-        res = await h.broker.execute("relay_user_request", {})
-        self.assertEqual(res["error"], "send_failed")
+        res = await relay(h)
+        self.assertEqual(res["status"], "accepted")
+        self.assertIn("HTTP 500", h.ev("error")[-1]["message"])
+        self.assertIn("send failed", h.failed[-1])
         h.gw.fail_send = False
         h.clock.t += 2
-        self.assertEqual((await h.broker.execute("relay_user_request", {}))["status"], "sent")
+        self.assertEqual((await relay(h))["status"], "accepted")
+        self.assertEqual(len(h.gw.sent), 1)
+
+
+class InstantAckTests(unittest.IsolatedAsyncioTestCase):
+    """The tool result (and so the spoken ack) must not wait for the session."""
+
+    async def test_tool_result_returns_before_the_relay_post_completes(self):
+        h = relay_harness()
+        release = asyncio.Event()
+        started = asyncio.Event()
+        orig = h.gw.send_chat
+
+        async def slow_send(key, text):
+            started.set()
+            await release.wait()  # the gateway is still busy with the POST
+            return await orig(key, text)
+
+        h.gw.send_chat = slow_send
+        say(h, "count the client applications")
+        res = await asyncio.wait_for(h.broker.execute("relay_user_request", {}), 0.5)
+        self.assertEqual(res["status"], "accepted")
+        self.assertIn("On it", res["say"])
+        self.assertEqual(h.gw.sent, [], "nothing has reached the session yet")
+        await asyncio.wait_for(started.wait(), 1)
+        self.assertEqual(h.ev("relayed"), [])
+        release.set()
+        await h.broker.drain()
+        self.assertEqual(h.gw.sent, [(FOCUS, "count the client applications")])
+        self.assertEqual(len(h.ev("relayed")), 1)
+
+    async def test_tool_result_does_not_wait_for_the_transcript_to_settle(self):
+        clock = Clock()
+        turns = Turns(clock=clock)
+        waits = []
+
+        async def slow_sleep(d):
+            waits.append(d)
+            await asyncio.sleep(0.05)
+
+        h = relay_harness(turns=turns)
+        h.broker._sleep = slow_sleep
+        turns.on_user_text("still talking about")  # not final, still changing
+        res = await asyncio.wait_for(h.broker.execute("relay_user_request", {}), 0.2)
+        self.assertEqual(res["status"], "accepted")
+        self.assertEqual(waits, [], "settling happens in the background")
+        turns.turns[-1].final = True
+        await h.broker.drain()
+
+    async def test_stopping_the_voice_cancels_a_relay_in_flight(self):
+        h = relay_harness()
+        release = asyncio.Event()
+
+        async def never(key, text):
+            await release.wait()
+
+        h.gw.send_chat = never
+        say(h, "run the whole suite")
+        await h.broker.execute("relay_user_request", {})
+        await asyncio.sleep(0.01)
+        h.broker.close()
+        await asyncio.sleep(0.01)
+        self.assertEqual(h.broker._relay_tasks, set())
 
 
 class ConfirmSettingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_off_sends_immediately_without_a_card(self):
+    async def test_off_sends_without_a_card(self):
         h = relay_harness(confirm_relay=False)
         say(h, "run the tests")
-        await h.broker.execute("relay_user_request", {})
+        await relay(h)
         self.assertEqual(len(h.gw.sent), 1)
         self.assertEqual(h.ev("pending"), [])
 
     async def test_on_creates_the_card_with_the_exact_words_and_waits_for_the_click(self):
         h = relay_harness(confirm_relay=True)
         say(h, "run the tests please")
-        res = await h.broker.execute("relay_user_request", {})
-        self.assertEqual(res["status"], "awaiting_user_click")
+        res = await relay(h)
+        self.assertEqual(res["status"], "accepted")
+        self.assertIn("confirm on screen", res["say"])
         self.assertEqual(h.gw.sent, [])
         p = h.ev("pending")[-1]
         self.assertEqual((p["text"], p["relay"], p["keyTail"]), ("run the tests please", True, FOCUS[-8:]))
         self.assertNotIn(p["nonce"], json.dumps(res))
         self.assertFalse((await h.broker.confirm(p["pendingId"], "guess"))["ok"])
         self.assertEqual(h.gw.sent, [])
+        h.clock.t += 2
         self.assertTrue((await h.broker.confirm(p["pendingId"], p["nonce"]))["ok"])
         self.assertEqual(h.gw.sent, [(FOCUS, "run the tests please")])
         self.assertEqual(len(h.relayed), 1)
@@ -293,11 +380,11 @@ class ConfirmSettingTests(unittest.IsolatedAsyncioTestCase):
     async def test_on_keeps_one_pending_and_the_expiry_rule(self):
         h = relay_harness(confirm_relay=True)
         say(h, "first request")
-        await h.broker.execute("relay_user_request", {})
+        await relay(h)
         h.turns.seal()
         say(h, "second request")
         h.clock.t += 2
-        self.assertEqual((await h.broker.execute("relay_user_request", {}))["error"], "pending_exists")
+        self.assertEqual((await relay(h))["error"], "pending_exists")
         p = h.ev("pending")[-1]
         h.clock.t += 130
         self.assertEqual((await h.broker.confirm(p["pendingId"], p["nonce"]))["error"], "expired")
@@ -316,7 +403,7 @@ class ConfirmSettingTests(unittest.IsolatedAsyncioTestCase):
     async def test_relay_target_is_always_the_focused_session(self):
         h = relay_harness(allow_other=True)
         say(h, "mention the Other session in this prompt")
-        await h.broker.execute("relay_user_request", {"session": "Other", "key": "chat-8"})
+        await relay(h, {"session": "Other", "key": "chat-8"})
         self.assertEqual(h.gw.sent[0][0], FOCUS)
 
 
@@ -489,7 +576,7 @@ class SessionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.st.states = [{"running": True, "total": 5}, {"running": False, "total": 7, "last_assistant": "Open Settings > About."}]
         await self.user_says("Where can I find the full transcript of this conversation?")
         self.assertEqual(self.gw.sent, [(FOCUS, "Where can I find the full transcript of this conversation?")])
-        self.assertEqual(self.provider.results[0][2]["status"], "sent")
+        self.assertEqual(self.provider.results[0][2]["status"], "accepted")
         self.assertEqual(self.page.of("relayed")[0]["text"], "Where can I find the full transcript of this conversation?")
         await self.wait_events()
         self.assertEqual(len(self.provider.events_sent), 1)
@@ -557,12 +644,26 @@ class SessionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.st.states = [{"running": True}, {"running": False, "total": 7, "last_assistant": "done"}]
         await self.user_says("run the tests please")
         self.assertEqual(self.gw.sent, [])
+        await self.s.broker.drain()  # the card is created in the background
         pend = self.page.of("pending")[0]
         self.assertTrue(pend["relay"])
+        self.clock.t += 2  # the page arms Confirm after 1.5 s
         await self.s.handle_text({"t": "confirm", "pendingId": pend["pendingId"], "nonce": pend["nonce"]})
         self.assertEqual(self.gw.sent, [(FOCUS, "run the tests please")])
         await self.wait_events()
         self.assertEqual(len(self.provider.events_sent), 1)
+
+    async def test_a_background_relay_failure_is_told_to_the_model(self):
+        await self.start()
+        self.gw.fail_send = True
+        await self.user_says("run the tests please")
+        await self.s.broker.drain()
+        await self.wait_events()
+        ev = self.provider.events_sent[0]
+        self.assertIn("[SESSION EVENT]", ev)
+        self.assertIn("did not reach the session", ev)
+        self.assertIn("HTTP 500", ev)
+        self.assertIn("HTTP 500", self.page.of("error")[-1]["message"])
 
     async def test_unfocused_session_has_no_relay_and_the_old_instruction(self):
         await self.s.handle_text({"t": "start", "provider": "gemini"})
