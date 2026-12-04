@@ -1,0 +1,47 @@
+{
+  "name": "voice-mode",
+  "version": "0.0.1",
+  "displayName": "Voice Mode (spike)",
+  "description": "Talk to a realtime voice model that reads and steers your sessions. Spike: not for distribution.",
+  "author": "pawel",
+  "license": "Apache-2.0",
+  "minKiroCrewVersion": "0.15.0",
+  "defaultEnabled": false,
+  "platform": { "os": ["macos"] },
+  "permissions": {
+    "api": [
+      "/apps/voice-mode/api",
+      "/apps/voice-mode/api/*",
+      "/api/chat",
+      "/api/chat/slots",
+      "/api/chat/slots/*"
+    ],
+    "events": ["slots:user"],
+    "sessionApproval": true,
+    "network": true,
+    "storage": true
+  },
+  "credentialMasks": ["secrets/"],
+  "backend": {
+    "entryPoint": "backend/main.py",
+    "type": "python",
+    "port": "auto",
+    "healthCheck": "/health",
+    "signedPrincipal": true
+  },
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [{ "route": "/apps/voice-mode", "label": "Voice", "icon": "AudioLines" }]
+  },
+  "contributes": {
+    "sessionControls": [
+      {
+        "id": "talk",
+        "entryPoint": "dist/session-control.mjs",
+        "label": "Talk",
+        "icon": "AudioLines",
+        "statusPath": "api/status"
+      }
+    ]
+  }
+}

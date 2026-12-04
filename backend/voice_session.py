@@ -1,0 +1,281 @@
+"""One page <-> provider conversation: frames in, events out, tools through the broker.
+
+Page wire protocol (plan section 3.4):
+  up   binary  PCM16 LE mono 16 kHz, 100 ms (3200 bytes)
+  up   text    start | stop | confirm | reject | ptt | playback | tone
+  down binary  PCM16 LE mono 24 kHz
+  down text    transcript | interrupted | turn_complete | tool | pending |
+               pending_cleared | sent | error | meter | echo | state | closed
+
+Provider ``test`` needs no key: it counts uplink bytes and plays a 1 kHz tone
+(plan step 2).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import struct
+import time
+from typing import Any, Awaitable, Callable, Protocol
+
+from .broker import SYSTEM_INSTRUCTION, TOOL_DECLARATIONS, Broker
+from .gateway import GatewayPort
+from .providers.base import (
+    AudioOut, Closed, GoAway, Interrupted, Provider, ProviderError, Resumable,
+    ToolCall, ToolCancel, Transcript, TurnComplete,
+)
+from .settings import Settings
+
+TICK_SECONDS = 10.0
+PLAYBACK_FALLBACK_SECONDS = 2.0
+MAX_UPLINK_FRAME = 16000  # bytes; a legitimate 100 ms frame is 3200
+
+
+class Page(Protocol):
+    async def send_json(self, obj: dict[str, Any]) -> None: ...
+    async def send_bytes(self, data: bytes) -> None: ...
+
+
+ProviderFactory = Callable[..., Provider]
+
+
+def tone_frames(seconds: float = 1.5, rate: int = 24000, hz: float = 1000.0, frame_ms: int = 100) -> list[bytes]:
+    """A quiet sine as PCM16 LE mono frames (amplitude 0.2)."""
+    n = int(seconds * rate)
+    samples = [int(0.2 * 32767 * math.sin(2 * math.pi * hz * i / rate)) for i in range(n)]
+    per = rate * frame_ms // 1000
+    return [struct.pack(f"<{len(chunk)}h", *chunk) for chunk in (samples[i:i + per] for i in range(0, n, per))]
+
+
+def instructions_for(language: str) -> str:
+    return SYSTEM_INSTRUCTION.format(language=language)
+
+
+class VoiceSession:
+    def __init__(
+        self, *, page: Page, settings: Settings, gateway: GatewayPort, provider_factory: ProviderFactory,
+        tick_seconds: float = TICK_SECONDS, clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._page = page
+        self._settings = settings
+        self._gw = gateway
+        self._factory = provider_factory
+        self._tick_seconds = tick_seconds
+        self._clock = clock
+        self.provider: Provider | None = None
+        self.broker: Broker | None = None
+        self._mode = ""  # "" | "test" | provider name
+        self._pump: asyncio.Task[None] | None = None
+        self._watch: asyncio.Task[None] | None = None
+        self._calls: dict[str, asyncio.Task[None]] = {}
+        self._started_at = 0.0
+        self._counted_until = 0.0
+        self._last_activity = 0.0
+        self._half_duplex = False
+        self._speaking = False
+        self._ptt = False
+        self._bytes_up = 0
+        self._frames_up = 0
+
+    # -- helpers -----------------------------------------------------------------
+    async def _err(self, message: str) -> None:
+        await self._page.send_json({"t": "error", "message": message})
+
+    @property
+    def active(self) -> bool:
+        return bool(self._mode)
+
+    # -- page -> backend -----------------------------------------------------------
+    async def handle_text(self, msg: dict[str, Any]) -> None:
+        t = msg.get("t")
+        if t == "start":
+            await self._start(msg)
+        elif t == "stop":
+            await self.stop("stopped")
+        elif t == "confirm" and self.broker:
+            res = await self.broker.confirm(msg.get("pendingId"), msg.get("nonce"))
+            if not res["ok"]:
+                await self._err(f"confirm refused: {res['error']}")
+        elif t == "reject" and self.broker:
+            await self.broker.reject(msg.get("pendingId"))
+        elif t == "ptt":
+            self._ptt = msg.get("down") is True
+        elif t == "playback" and msg.get("idle") is True:
+            self._speaking = False
+            if self.provider:
+                await self.provider.playback_idle()
+        elif t == "tone" and self._mode == "test":
+            for frame in tone_frames():
+                await self._page.send_bytes(frame)
+        # anything else is ignored: the page cannot invoke tools or approvals
+
+    async def handle_audio(self, pcm: bytes) -> None:
+        if not self.active or len(pcm) > MAX_UPLINK_FRAME or len(pcm) % 2:
+            return
+        self._bytes_up += len(pcm)
+        self._frames_up += 1
+        if self._mode == "test":
+            if self._frames_up % 10 == 0:
+                await self._page.send_json({"t": "echo", "bytes": self._bytes_up, "frames": self._frames_up})
+            return
+        if self._half_duplex and self._speaking and not self._ptt:
+            return  # speakers fallback: mute uplink while the assistant is audible
+        assert self.provider is not None
+        try:
+            await self.provider.send_audio(pcm)
+        except ConnectionError:
+            pass  # the pump reports the closed socket
+
+    # -- lifecycle --------------------------------------------------------------------
+    async def _start(self, msg: dict[str, Any]) -> None:
+        if self.active:
+            return await self._err("already started")
+        cfg = self._settings.get_config()
+        name = msg.get("provider") or cfg["provider"]
+        focus = msg.get("sessionKey") if isinstance(msg.get("sessionKey"), str) else ""
+        if name == "test":
+            self._mode = "test"
+            self._reset_counters()
+            await self._page.send_json({"t": "state", "state": "listening", "provider": "test"})
+            return
+        if name not in ("gemini", "grok"):
+            return await self._err("unknown provider")
+        if self._settings.minutes_today() >= cfg["dailyCapMinutes"]:
+            return await self._err("daily minute cap reached")
+        key = self._settings.get_key(name)
+        if not key:
+            return await self._err(f"no API key set for {name}")
+        self.broker = Broker(
+            self._gw, emit=self._page.send_json, on_language=self._on_language, on_stop=self._on_stop,
+            focus_key=focus, clock=self._clock,
+        )
+        self._half_duplex = cfg["audioOutput"] == "speakers" and msg.get("halfDuplex") is True
+        provider = self._factory(
+            name, api_key=key, instructions_for=instructions_for, tools=TOOL_DECLARATIONS,
+            language=cfg["language"], voice=cfg["voice"],
+        )
+        try:
+            await provider.connect()
+        except Exception as exc:  # the message never includes headers or the key
+            await provider.close()
+            self.broker = None
+            return await self._err(f"could not connect to {name}: {type(exc).__name__}")
+        self.provider, self._mode = provider, name
+        self._reset_counters()
+        self._pump = asyncio.create_task(self._pump_events(provider))
+        self._watch = asyncio.create_task(self._watchdog())
+        await self._page.send_json({"t": "state", "state": "listening", "provider": name})
+
+    def _reset_counters(self) -> None:
+        now = self._clock()
+        self._started_at = self._counted_until = self._last_activity = now
+        self._bytes_up = self._frames_up = 0
+
+    async def stop(self, reason: str) -> None:
+        if not self.active and self.provider is None:
+            return
+        self._flush_usage()
+        self._mode = ""
+        for task in (self._watch, *self._calls.values()):
+            if task and task is not asyncio.current_task():
+                task.cancel()
+        self._calls.clear()
+        provider, self.provider = self.provider, None
+        if provider:
+            await provider.close()
+        pump, self._pump = self._pump, None
+        if pump and pump is not asyncio.current_task():
+            pump.cancel()
+        if self.broker and self.broker.pending:
+            await self.broker.reject(self.broker.pending.id)
+        self.broker = None
+        await self._page.send_json({"t": "closed", "reason": reason})
+
+    async def close(self) -> None:
+        await self.stop("page_closed")
+
+    async def _on_stop(self) -> None:
+        # Called from a tool task; stop() must not cancel itself.
+        asyncio.create_task(self.stop("model_requested"))
+
+    async def _on_language(self, tag: str) -> str:
+        assert self.provider is not None
+        return await self.provider.update_language(tag)
+
+    # -- usage / idle ------------------------------------------------------------------
+    def _flush_usage(self) -> None:
+        now = self._clock()
+        if self._mode and self._mode != "test" and now > self._counted_until:
+            self._settings.add_usage(now - self._counted_until)
+        self._counted_until = now
+
+    async def tick(self) -> None:
+        """One watchdog pass (the loop calls it every ``tick_seconds``; tests call it directly)."""
+        if not self.active:
+            return
+        cfg = self._settings.get_config()
+        self._flush_usage()
+        used = self._settings.minutes_today()
+        await self._page.send_json({"t": "meter", "minutesToday": round(used, 2), "capMinutes": cfg["dailyCapMinutes"]})
+        if self._mode != "test" and used >= cfg["dailyCapMinutes"]:
+            await self.stop("daily_cap")
+        elif self._clock() - self._last_activity > cfg["idleMinutes"] * 60:
+            await self.stop("idle")
+
+    async def _watchdog(self) -> None:
+        while True:
+            await asyncio.sleep(self._tick_seconds)
+            await self.tick()
+
+    # -- provider events ---------------------------------------------------------------
+    async def _pump_events(self, provider: Provider) -> None:
+        try:
+            async for ev in provider.events():
+                if isinstance(ev, AudioOut):
+                    self._speaking = True
+                    self._last_activity = self._clock()
+                    await self._page.send_bytes(ev.pcm)
+                elif isinstance(ev, Transcript):
+                    self._last_activity = self._clock()
+                    await self._page.send_json({"t": "transcript", "role": ev.role, "text": ev.text, "final": ev.final, "cumulative": ev.cumulative})
+                elif isinstance(ev, Interrupted):
+                    self._speaking = False
+                    await self._page.send_json({"t": "interrupted"})
+                elif isinstance(ev, TurnComplete):
+                    await self._page.send_json({"t": "turn_complete"})
+                elif isinstance(ev, ToolCall):
+                    self._calls[ev.call_id] = asyncio.create_task(self._run_tool(provider, ev))
+                elif isinstance(ev, ToolCancel):
+                    for cid in ev.call_ids:
+                        task = self._calls.pop(cid, None)
+                        if task:
+                            task.cancel()  # the result is dropped; a pending send stays pending
+                elif isinstance(ev, GoAway):
+                    await provider.reconnect()
+                elif isinstance(ev, ProviderError):
+                    await self._err(ev.message)
+                elif isinstance(ev, Resumable):
+                    pass
+                elif isinstance(ev, Closed):
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            await self._err(f"voice connection failed: {type(exc).__name__}")
+        if self.active and self.provider is provider:
+            asyncio.create_task(self.stop("provider_closed"))
+
+    async def _run_tool(self, provider: Provider, call: ToolCall) -> None:
+        assert self.broker is not None
+        await self._page.send_json({"t": "tool", "name": call.name, "status": "start"})
+        result = await self.broker.execute(call.name, call.args)
+        decl = next((d for d in TOOL_DECLARATIONS if d["name"] == call.name), None)
+        scheduling = "WHEN_IDLE" if decl and decl.get("async") else None
+        await provider.send_tool_result(call.call_id, call.name, result, scheduling=scheduling)
+        self._calls.pop(call.call_id, None)
+        await self._page.send_json({"t": "tool", "name": call.name, "status": "done"})
+        # Grok: response.create must wait for playback; fall back to a timer if the page never reports idle.
+        await asyncio.sleep(PLAYBACK_FALLBACK_SECONDS)
+        if self.provider is provider:
+            await provider.playback_idle()
