@@ -43,6 +43,22 @@ class ManifestStaticTests(unittest.TestCase):
                 self.assertNotIn("wss://", text)
                 self.assertNotIn("api.x.ai", text)
 
+    def test_page_code_never_calls_chat_routes_directly(self):
+        # permissions.api also scopes the page client; only the backend may reach /api/chat (click gate).
+        for f in (ROOT / "ui").rglob("*"):
+            if f.is_file():
+                self.assertNotIn("/api/chat", f.read_text(), f.name)
+
+    def test_page_releases_the_mic_when_the_backend_closes_the_session(self):
+        src = (ROOT / "ui" / "dist" / "voice-client.mjs").read_text()
+        self.assertRegex(src, r"msg\.t === 'closed'\) \{ this\.stopMic\(\)")
+
+    def test_confirm_button_is_delayed_and_not_cleared_optimistically(self):
+        src = (ROOT / "ui" / "dist" / "index.mjs").read_text()
+        self.assertIn("1500", src)
+        self.assertIn("disabled: !armed", src)
+        self.assertNotIn("client.confirm(state.pending, ev.nativeEvent)) dispatch", src)
+
     def test_confirm_requires_a_trusted_click(self):
         src = (ROOT / "ui" / "dist" / "voice-client.mjs").read_text()
         self.assertIn("event.isTrusted !== true", src)

@@ -1,5 +1,6 @@
 """HTTP + WebSocket tests against the real aiohttp app (in-process, loopback, no vendor)."""
 
+import asyncio
 import json
 import logging
 import os
@@ -98,6 +99,37 @@ class RouteAuthTests(HttpBase):
         self.settings.set_key("gemini", KEY)
         r = await self.client.get("/api/status", headers=signed("GET", "/api/status", principal=False))
         self.assertEqual((await r.json())["state"], "ok")
+
+
+class DiagAndSingleSessionTests(HttpBase):
+    async def test_diag_reports_principal_kind_for_step_1(self):
+        for kind, expect in (("owner-session", "owner-session"), ("app-token", "app-token")):
+            h = signed("GET", "/api/diag", kind=kind)
+            data = await (await self.client.get("/api/diag", headers=h)).json()
+            self.assertEqual(data["principalKind"], expect)
+        data = await (await self.client.get("/api/diag", headers=signed("GET", "/api/diag", principal=False))).json()
+        self.assertEqual(data["principalKind"], "absent-or-invalid")
+        self.assertNotIn(SECRET, json.dumps(data))
+
+    async def test_only_one_page_socket_at_a_time(self):
+        async def ticket():
+            r = await self.client.post("/api/ws-ticket", headers=signed("POST", "/api/ws-ticket"))
+            return (await r.json())["ticket"]
+
+        async def connect(t):
+            return await self.client.ws_connect("/ws", protocols=("vm.v1", f"vm-ticket.{t}"), headers={"Origin": "http://localhost:8123"})
+
+        first = await connect(await ticket())
+        with self.assertRaises(aiohttp.WSServerHandshakeError) as cm:
+            await connect(await ticket())
+        self.assertEqual(cm.exception.status, 409)
+        await first.close()
+        for _ in range(50):
+            if not self.ctx.ws_open:
+                break
+            await asyncio.sleep(0.01)
+        again = await connect(await ticket())
+        await again.close()
 
 
 class SettingsRouteTests(HttpBase):

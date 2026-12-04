@@ -60,6 +60,8 @@ export class VoiceClient {
     let msg
     try { msg = JSON.parse(m.data) } catch (_) { return }
     if (msg.t === 'interrupted' && this.play) this.play.node.port.postMessage({ flush: true })
+    // S1: the backend ended the session (idle, cap, model request, provider closed): release the mic now.
+    if (msg.t === 'closed') { this.stopMic(); this.flushPlayback() }
     this.emit(msg)
   }
 
@@ -67,6 +69,7 @@ export class VoiceClient {
   async ensurePlayback() {
     if (this.play) return
     const ctx = new AudioContext({ sampleRate: 24000 })
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {}) // N5: user activation may have lapsed
     await ctx.audioWorklet.addModule(PLAYBACK_URL)
     const node = new AudioWorkletNode(ctx, 'vm-playback', { outputChannelCount: [1] })
     node.port.onmessage = (e) => {
@@ -85,6 +88,7 @@ export class VoiceClient {
     const track = stream.getAudioTracks()[0]
     const settings = track ? track.getSettings() : {}
     const ctx = new AudioContext({ sampleRate: 16000 })
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {}) // N5
     await ctx.audioWorklet.addModule(CAPTURE_URL)
     const src = ctx.createMediaStreamSource(stream)
     const node = new AudioWorkletNode(ctx, 'vm-capture', { numberOfOutputs: 0 })
