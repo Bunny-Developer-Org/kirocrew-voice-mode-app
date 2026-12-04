@@ -205,6 +205,13 @@ class VoiceSession:
             await self.refresh_chip()
             if self.provider:
                 await self.provider.playback_idle()
+        elif t == "diag":
+            # Page-side chip refresh evidence (no user content): did the app get the host query client, how many
+            # status re-reads did it ask for.
+            qc = msg.get("qc") is True
+            n = msg.get("refreshes") if isinstance(msg.get("refreshes"), int) else -1
+            err = str(msg.get("err") or "")[:120]
+            log.info("chip diag: hostQueryClient=%s refreshes=%s%s", qc, n, f" err={err}" if err else "")
         elif t == "tone" and self._mode == "test":
             for frame in tone_frames():
                 await self._page.send_bytes(frame)
@@ -288,7 +295,7 @@ class VoiceSession:
         provider = self._factory(
             name, api_key=key, instructions_for=lambda lang: instructions_for(lang, locked, relay),
             tools=TOOL_DECLARATIONS,
-            language=cfg["language"], voice=cfg["voice"],
+            language=cfg["language"], voice=cfg["voice"], transcription_languages=cfg["transcriptionLanguages"],
         )
         self._mode = "starting"
         await self.refresh_chip()

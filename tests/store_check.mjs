@@ -42,7 +42,8 @@ store.setQueryClient({ invalidateQueries: (q) => calls.push(q) })
 store.refreshChip(); store.refreshChip(); store.refreshChip()
 await new Promise((r) => setTimeout(r, 300))
 assert.equal(calls.length, 1, 'three refreshes inside the throttle window make one invalidation')
-assert.deepEqual(calls[0], { queryKey: ['session-control-status'] })
+assert.deepEqual(calls[0], { queryKey: ['session-control-status'], refetchType: 'all' })
+assert.deepEqual(store.chipDiag(), { qc: true, refreshes: 1, err: '' })
 
 // chip start without a key goes to settings and never opens the mic
 let went = ''

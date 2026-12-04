@@ -32,6 +32,9 @@ DEFAULTS: dict[str, Any] = {
     "provider": "gemini",
     "geminiTier": "free",  # owner-declared; a key does not reveal its tier [unverified]
     "language": "en-US",
+    # Languages the owner speaks, as hints for the INPUT transcription (Gemini `inputAudioTranscription.languageCodes`).
+    # The default language is always first; this list adds the others. Empty list = automatic detection.
+    "transcriptionLanguages": ["pl-PL"],
     "followSpokenLanguage": True,
     "confirmBeforeSending": False,  # relay mode: send the owner's own words without a click (True = card + 1.5 s delay)
     "allowOtherSessions": False,  # Talk chip (focus mode) steers ONLY its own session unless this is on
@@ -114,6 +117,11 @@ class Settings:
             if not isinstance(value, bool):
                 raise SettingsError(f"{key} must be a boolean")
             return value
+        if key == "transcriptionLanguages":
+            if (not isinstance(value, list) or len(value) > 4
+                    or not all(isinstance(v, str) and _LANG_RE.match(v) for v in value)):
+                raise SettingsError("transcriptionLanguages must be a list of up to 4 BCP-47 tags")
+            return list(dict.fromkeys(value))
         if key == "language":
             if not isinstance(value, str) or not _LANG_RE.match(value):
                 raise SettingsError("language must be a BCP-47 tag such as en-US")
