@@ -21,6 +21,7 @@ MIN_RELAY_CHARS = 4
 SETTLE_QUIET_SECONDS = 0.6
 SETTLE_TIMEOUT_SECONDS = 3.0
 KEEP_TURNS = 20
+RESTATE_MIN = 12
 GAP_NEW_TURN_SECONDS = 2.5  # a pause this long between user chunks means a new utterance
 _FILLERS = frozenset({
     "uh", "um", "umm", "uhh", "hmm", "mm", "mhm", "ah", "oh", "er", "erm", "eh", "yeah",
@@ -75,11 +76,20 @@ class Turns:
     def on_user_text(self, text: str, *, cumulative: bool = False, final: bool = False) -> Turn:
         cur = self.turns[-1] if self.turns else None
         gap = cur is not None and cur.last_chunk and self.clock() - cur.last_chunk > GAP_NEW_TURN_SECONDS
-        if cur is None or cur.sealed or cur.final or cur.relayed or gap:
+        fresh = cur is None or cur.sealed or cur.final or cur.relayed or gap
+        if fresh:
             cur = Turn(self._next)
             self._next += 1
             self.turns.append(cur)
             del self.turns[:-KEEP_TURNS]
+        if not cumulative and not fresh:
+            # Gemini may re-send the whole utterance (seen in the owner's screenshot: the same sentence twice, the second
+            # longer). A restatement replaces; a repeat of something already held is ignored; real chunks append.
+            held, new = cur.text.strip(), text.strip()
+            if len(held) >= RESTATE_MIN and new.startswith(held):
+                cumulative = True
+            elif len(new) >= RESTATE_MIN and new in held:
+                return cur
         cur.text = text if cumulative else cur.text + text
         cur.last_chunk = self.clock()
         if final:
