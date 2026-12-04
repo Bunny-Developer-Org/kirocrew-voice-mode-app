@@ -34,7 +34,9 @@ class ManifestStaticTests(unittest.TestCase):
     def test_ui_imports_only_host_modules_and_siblings(self):
         for f in (ROOT / "ui" / "dist").glob("*.mjs"):
             for spec in re.findall(r"^import .* from '([^']+)'", f.read_text(), re.M):
-                self.assertTrue(spec in ("react", "@kirocrew/app-sdk", "@kirocrew/app-sdk/ui") or spec.startswith("./"), f"{f.name}: {spec}")
+                # Host modules only (the import map serves one shared instance of each); shipped Meetings lists the same set.
+                self.assertTrue(spec in ("react", "@kirocrew/app-sdk", "@kirocrew/app-sdk/ui", "@tanstack/react-query")
+                                or spec.startswith("./"), f"{f.name}: {spec}")
 
     def test_ui_tree_holds_no_secrets_and_no_vendor_urls(self):
         # ui/ is served unauthenticated and same-origin, and the CSP blocks vendor sockets anyway.
@@ -65,18 +67,24 @@ class ManifestStaticTests(unittest.TestCase):
         self.assertIn("targetPendingApproval", src)
 
     def test_all_three_surfaces_share_one_store_and_one_ui(self):
-        for name in ("session-control.mjs", "panel.mjs", "index.mjs"):
+        for name in ("panel.mjs", "index.mjs"):
             self.assertIn("voice-ui.mjs", (ROOT / "ui" / "dist" / name).read_text(), name)
+        self.assertIn("voice-store.mjs", (ROOT / "ui" / "dist" / "session-control.mjs").read_text())
         self.assertNotIn("new VoiceClient", (ROOT / "ui" / "dist" / "index.mjs").read_text())
         self.assertEqual((ROOT / "ui" / "dist" / "voice-ui.mjs").read_text().count("new VoiceClient"), 0)
         self.assertEqual((ROOT / "ui" / "dist" / "voice-store.mjs").read_text().count("new VoiceClient"), 1)
 
-    def test_chip_reads_the_session_from_the_host_props_and_starts_in_place(self):
+    def test_chip_reads_the_session_from_the_host_props_and_toggles_without_a_popover(self):
         src = (ROOT / "ui" / "dist" / "session-control.mjs").read_text()
         self.assertIn("props.session", src)  # host renders the module with { session: { sessionKey }, onClose }
-        self.assertIn("autoStart: true", src)
-        self.assertNotIn("navigate('/apps/voice-mode' +", src, "the chip no longer navigates away to start")
-        self.assertIn("compact: true", src)
+        self.assertIn("onClose()", src)
+        self.assertIn("return null", src, "the module renders nothing")
+        self.assertIn("store.stop('stopped')", src)
+        self.assertIn("store.startFromChip(", src)
+        self.assertNotIn("VoiceControls", src, "no popover UI any more")
+        store = (ROOT / "ui" / "dist" / "voice-store.mjs").read_text()
+        self.assertIn("['session-control-status']", store)
+        self.assertIn("invalidateQueries", store)
 
     def test_panel_tab_gets_its_session_from_app_info(self):
         src = (ROOT / "ui" / "dist" / "panel.mjs").read_text()

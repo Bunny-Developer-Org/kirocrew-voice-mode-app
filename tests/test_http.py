@@ -103,7 +103,7 @@ class RouteAuthTests(HttpBase):
         self.settings.set_key("gemini", KEY)
         r = await self.client.get(t, headers=signed("GET", t, principal=False))
         data = await r.json()
-        self.assertEqual((data["state"], data["detail"]), ("ok", ""))
+        self.assertEqual((data["state"], data["detail"], data["voice"]), ("none", "", "idle"))
         self.assertNotIn(KEY, json.dumps(data))
 
     async def test_status_chip(self):
@@ -111,7 +111,7 @@ class RouteAuthTests(HttpBase):
         self.assertEqual((await r.json())["state"], "warn")
         self.settings.set_key("gemini", KEY)
         r = await self.client.get("/api/status", headers=signed("GET", "/api/status", principal=False))
-        self.assertEqual((await r.json())["state"], "ok")
+        self.assertEqual((await r.json())["state"], "none", "idle with a key: the chip keeps its default colour")
 
 
 class DiagAndSingleSessionTests(HttpBase):
@@ -217,7 +217,9 @@ class WebSocketTests(HttpBase):
         self.assertEqual(json.loads((await ws.receive()).data)["state"], "listening")
         for _ in range(10):
             await ws.send_bytes(b"\x00\x01" * 1600)
-        echo = json.loads((await ws.receive()).data)
+        echo = {"t": ""}
+        while echo["t"] != "echo":  # chip-state frames may come first
+            echo = json.loads((await ws.receive()).data)
         self.assertEqual((echo["t"], echo["bytes"], echo["frames"]), ("echo", 32000, 10))
         await ws.send_str(json.dumps({"t": "tone"}))
         sizes = []

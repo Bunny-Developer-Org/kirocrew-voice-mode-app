@@ -31,7 +31,7 @@ if __package__ in (None, ""):  # started as ``python backend/main.py``
 from aiohttp import WSMsgType, web
 
 from backend import auth
-from backend.gateway import GatewayClient
+from backend.gateway import GatewayClient, slot_key
 from backend.providers.base import Provider, websockets_connector
 from backend.providers.gemini import GeminiProvider
 from backend.providers.grok import GrokProvider
@@ -79,6 +79,8 @@ class Ctx:
         self.transport = transport
         self.tickets = auth.TicketStore()
         self.ws_open = False  # one page socket (one vendor session) per backend
+        self.current: VoiceSession | None = None  # the open page socket's conversation, for the chip status
+        self.last_session: VoiceSession | None = None  # kept after close so a failure stays visible on the chip
         self.v2_cache = auth.ReplayCache()
         self.principal_cache = auth.ReplayCache()
         self.gateway = GatewayClient(base=self.gateway_origin or "http://127.0.0.1:0", app_name=APP_NAME,
@@ -222,10 +224,20 @@ async def status(request: web.Request) -> web.Response:
     await guard(request, ctx, owner=False)
     cfg = ctx.settings.get_config()
     has_key = ctx.settings.public_view().get(cfg["provider"], {}).get("set", False)
-    # `?session_key=` (added by the dashboard chip) is not needed here; detail is the short text on the chip.
-    return _json({"state": "ok" if has_key else "warn",
-                  "tooltip": "Voice ready" if has_key else "Voice: no API key set",
-                  "detail": "" if has_key else "no key"})
+    # The dashboard chip polls this with ?session_key=dashboard:<slot> and maps state ok -> green, warn -> amber,
+    # none -> default (static/dist main chunk, session-control chip `RZ`); `detail` (<= 40 chars) is the chip text.
+    asked = slot_key(request.query.get("session_key", ""))
+    sess = ctx.current or ctx.last_session
+    focus = sess.broker.focus_key if sess is not None and sess.broker is not None else getattr(sess, "focus", "")
+    if sess is not None and asked and focus == asked:
+        view = sess.chip_status()
+        if not (view["voice"] == "idle" and not has_key):
+            return _json(view)
+    if not has_key:
+        return _json({"state": "warn", "tooltip": "Voice: no API key set. Click Talk to open the Voice settings.",
+                      "detail": "no key", "voice": "nokey"})
+    return _json({"state": "none", "tooltip": "Talk: click to start a voice conversation with this session.",
+                  "detail": "", "voice": "idle"})
 
 
 class _WsPage:
@@ -259,6 +271,7 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
         raise
     session = VoiceSession(page=_WsPage(ws), settings=ctx.settings, gateway=ctx.gateway,
                            provider_factory=ctx.provider_factory)
+    ctx.current = ctx.last_session = session
     try:
         async for msg in ws:
             if msg.type == WSMsgType.BINARY:
@@ -275,6 +288,8 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
     finally:
         ctx.ws_open = False
         await session.close()
+        if ctx.current is session:
+            ctx.current = None
     return ws
 
 

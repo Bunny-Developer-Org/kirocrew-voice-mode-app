@@ -1,17 +1,38 @@
-// Session control (contributes.sessionControls): the "Talk" chip in the composer bar.
-// The host opens this module as a POPOVER above the chip (fixed, up to 340 px wide, closes on outside click or Esc) and
-// renders the default export with props { session: { sessionKey }, onClose }. [code: static/dist main chunk, uae()]
-// Opening it starts the conversation for THAT session in place. The conversation lives in voice-store.mjs, so
-// closing the popover does not end it; reopening shows the live state, and the Stop button ends it.
-import React from 'react'
-import { useAppApi, useNavigate } from '@kirocrew/app-sdk'
-import { VoiceControls } from './voice-ui.mjs'
+// Session control (contributes.sessionControls): the "Talk" chip in the composer bar. NO visible popover.
+//
+// What the host allows (installed 0.15.0rc2, static/dist main chunk): a chip click ALWAYS mounts this module in a
+// host popover (`uae`, fixed above the chip) with props { session: { sessionKey }, onClose }. There is no manifest
+// option for a click handler without it. The chip's own look is the host's: icon + label + `detail` text, coloured
+// text-ok (green) for status `ok`, text-warn (amber) for `warn`, muted for `none`, accent while the popover is open.
+// Nearest option, used here: the click toggles the conversation and calls onClose() at once, rendering nothing,
+// so the popover never paints content; the chip colour/detail come from the backend status route, and this module
+// asks the host's react-query cache to re-read that route whenever the voice state changes.
+import { useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useAppApi, useNavigate, useNotify } from '@kirocrew/app-sdk'
+import * as store from './voice-store.mjs'
 
-export default function TalkPopover(props) {
+let lastToggle = 0 // guards a double effect run (StrictMode) from turning one click into start+stop
+
+export default function TalkToggle(props) {
   const api = useAppApi()
   const navigate = useNavigate()
+  const notify = useNotify()
+  let queryClient = null
+  try { queryClient = useQueryClient() } catch (_) { /* host without a shared client: chip refreshes on its own schedule */ }
   const session = (props && props.session) || {}
   const sessionKey = session.sessionKey || props.sessionKey || props.session_key || ''
-  return React.createElement('div', { style: { width: '100%' } },
-    React.createElement(VoiceControls, { api, sessionKey, navigate, compact: true, autoStart: true }))
+  const onClose = props && typeof props.onClose === 'function' ? props.onClose : () => {}
+
+  useEffect(() => {
+    store.setQueryClient(queryClient)
+    const now = Date.now()
+    if (now - lastToggle < 400) { onClose(); return }
+    lastToggle = now
+    onClose() // close the host popover before it paints anything
+    if (store.isActive() && store.getState().sessionKey === sessionKey) { store.stop('stopped'); return }
+    store.ensureSession(sessionKey)
+    store.startFromChip({ api, sessionKey, navigate, notify })
+  }, [])
+  return null
 }

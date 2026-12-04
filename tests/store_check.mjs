@@ -36,4 +36,19 @@ assert.equal(listeners.pagehide, undefined, 'pagehide listener removed after a f
 store.ensureSession('other'); store.stop('x')
 assert.equal(store.isActive(), false)
 store.clearError(); assert.equal(store.getState().error, '')
+// chip refresh: invalidates the host's session-control-status query, throttled
+const calls = []
+store.setQueryClient({ invalidateQueries: (q) => calls.push(q) })
+store.refreshChip(); store.refreshChip(); store.refreshChip()
+await new Promise((r) => setTimeout(r, 300))
+assert.equal(calls.length, 1, 'three refreshes inside the throttle window make one invalidation')
+assert.deepEqual(calls[0], { queryKey: ['session-control-status'] })
+
+// chip start without a key goes to settings and never opens the mic
+let went = ''
+let note = ''
+await store.startFromChip({ api: { get: async () => ({ config: { provider: 'grok' }, keys: { grok: { set: false } } }) },
+  sessionKey: 'dashboard:chat-1', navigate: (p) => { went = p }, notify: (m) => { note = m } })
+assert.equal(went, '/apps/voice-mode?tab=settings'); assert.ok(note.includes('no API key'))
+assert.equal(store.isActive(), false)
 console.log('store checks ok')
