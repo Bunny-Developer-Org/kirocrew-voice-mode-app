@@ -32,7 +32,7 @@ from typing import Any, AsyncIterator
 
 from .base import (
     AudioOut, Closed, Connector, Event, GoAway, Interrupted, Provider, ProviderError,
-    Resumable, Socket, ToolCall, ToolCancel, Transcript, TurnComplete, safe_json,
+    Resumable, Socket, ToolCall, ToolCancel, Transcript, TurnComplete, Usage, safe_json,
 )
 
 ENDPOINT = (
@@ -195,6 +195,10 @@ class GeminiProvider(Provider):
         if msg is None:
             return []
         out: list[Event] = []
+        um = msg.get("usageMetadata")
+        if isinstance(um, dict):
+            # Before serverContent: when both arrive together, the usage belongs to the turn that completes here.
+            out.append(Usage(um))
         sc = msg.get("serverContent")
         if isinstance(sc, dict):
             turn = sc.get("modelTurn")

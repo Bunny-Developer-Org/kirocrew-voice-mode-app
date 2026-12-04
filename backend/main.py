@@ -235,6 +235,19 @@ async def delete_key(request: web.Request) -> web.Response:
     return _json(_settings_view(ctx))
 
 
+async def usage_route(request: web.Request) -> web.Response:
+    """Per provider/model usage with a read-time cost ESTIMATE (owner only)."""
+    import datetime as _dt
+
+    from backend import usage as _usage
+
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=True)
+    out = _usage.summary(ctx.settings.usage_data(), _dt.date.today())
+    out["geminiTier"] = ctx.settings.get_config().get("geminiTier", "free")
+    return _json(out)
+
+
 async def status(request: web.Request) -> web.Response:
     ctx: Ctx = request.app[CTX_KEY]
     await guard(request, ctx, owner=False)
@@ -342,6 +355,7 @@ def make_app(ctx: Ctx | None = None) -> web.Application:
         web.put("/api/settings/keys", put_key),
         web.delete("/api/settings/keys/{provider}", delete_key),
         web.get("/api/status", status),
+        web.get("/api/usage", usage_route),
         web.get("/ws", ws_endpoint),
     ])
     return app

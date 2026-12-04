@@ -32,7 +32,7 @@ from typing import Any, AsyncIterator
 
 from .base import (
     AudioOut, Closed, Connector, Event, Interrupted, Provider, ProviderError, Resumable,
-    Socket, ToolCall, Transcript, TurnComplete, safe_json,
+    Socket, ToolCall, Transcript, TurnComplete, Usage, safe_json,
 )
 
 ENDPOINT = "wss://api.x.ai/v1/realtime"
@@ -209,7 +209,11 @@ class GrokProvider(Provider):
             self._outstanding.add(call_id)
             return [ToolCall(call_id, str(msg.get("name", "")), args if isinstance(args, dict) else {})]
         elif t == "response.done":
-            return [TurnComplete()]
+            # Billing is per minute (our clock). A `usage` object is not documented for the realtime API; if one is
+            # sent, keep its numbers unpriced (path unverified: response.done.response.usage).
+            resp = msg.get("response")
+            usage = resp.get("usage") if isinstance(resp, dict) else None
+            return ([Usage(usage)] if isinstance(usage, dict) else []) + [TurnComplete()]
         elif t == "error":
             err = msg.get("error")
             detail = err.get("message") if isinstance(err, dict) else None
