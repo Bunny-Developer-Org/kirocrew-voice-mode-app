@@ -20,7 +20,7 @@ class Clock:
 
 
 class Harness:
-    def __init__(self, slots=None, details=None, focus=""):
+    def __init__(self, slots=None, details=None, focus="", allow_other=False):
         self.gw = FakeGateway(slots or [slot("k1", "Alpha build", last=3), slot("k2", "Beta docs", last=2), slot("k3", "Alpha review", last=1)], details)
         self.events = []
         self.langs = []
@@ -37,7 +37,7 @@ class Harness:
         async def on_stop():
             self.stopped += 1
 
-        self.broker = Broker(self.gw, emit=emit, on_language=on_lang, on_stop=on_stop, focus_key=focus, clock=self.clock)
+        self.broker = Broker(self.gw, emit=emit, on_language=on_lang, on_stop=on_stop, focus_key=focus, allow_other_sessions=allow_other, clock=self.clock)
 
     def ev(self, t):
         return [e for e in self.events if e["t"] == t]

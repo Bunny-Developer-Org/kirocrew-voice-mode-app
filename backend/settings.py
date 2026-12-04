@@ -33,6 +33,7 @@ DEFAULTS: dict[str, Any] = {
     "geminiTier": "free",  # owner-declared; a key does not reveal its tier [unverified]
     "language": "en-US",
     "followSpokenLanguage": True,
+    "allowOtherSessions": False,  # Talk chip (focus mode) steers ONLY its own session unless this is on
     "audioOutput": "headset",  # headset | speakers
     "voice": "",
     "idleMinutes": 3,
@@ -108,9 +109,9 @@ class Settings:
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
                 raise SettingsError(f"{key} must be an integer in [{lo}, {hi}]")
             return value
-        if key == "followSpokenLanguage":
+        if key in ("followSpokenLanguage", "allowOtherSessions"):
             if not isinstance(value, bool):
-                raise SettingsError("followSpokenLanguage must be a boolean")
+                raise SettingsError(f"{key} must be a boolean")
             return value
         if key == "language":
             if not isinstance(value, str) or not _LANG_RE.match(value):
