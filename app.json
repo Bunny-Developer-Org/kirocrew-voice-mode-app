@@ -40,7 +40,7 @@
         "entryPoint": "dist/session-control.mjs",
         "label": "Talk",
         "icon": "AudioLines",
-        "statusPath": "api/status"
+        "statusPath": "status"
       }
     ]
   }

@@ -78,3 +78,74 @@ class ManifestPlatformTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProxyMappingTests(unittest.IsolatedAsyncioTestCase):
+    """The manifest/page URLs must resolve to registered backend routes under the REAL mapping rules.
+
+    Rules, read from the installed KiroCrew 0.15.0rc2:
+      * dashboard chip: GET /apps/<app>/api/<statusPath>?session_key=...   (static/dist first-load-shared: appSessionStatus, processBacked)
+      * gateway proxy:  /apps/<name>/api/<path>  ->  backend  /api/<path>   (apps/routes_proxy.py:286,385)
+      * statusPath must match ^[a-z0-9][a-z0-9/_-]{0,63}$                    (apps/manifest_contributes.py:38)
+    """
+
+    STATUS_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]{0,63}$")
+    PROXY_PREFIX = "/apps/voice-mode/api/"
+
+    @staticmethod
+    def proxied_backend_path(public_path: str) -> str:
+        assert public_path.startswith(ProxyMappingTests.PROXY_PREFIX), public_path
+        return "/api/" + public_path[len(ProxyMappingTests.PROXY_PREFIX):]
+
+    async def resolve(self, method: str, backend_path: str):
+        from aiohttp.test_utils import make_mocked_request
+        from backend import main
+
+        app = main.make_app(main.Ctx(secret="s", gateway_origin="http://127.0.0.1:1", port=1))
+        info = await app.router.resolve(make_mocked_request(method, backend_path, app=app))
+        return info.http_exception is None
+
+    async def test_status_path_resolves_to_a_registered_signed_route(self):
+        for ctl in M["contributes"]["sessionControls"]:
+            sp = ctl["statusPath"]
+            self.assertRegex(sp, self.STATUS_RE)
+            public = self.PROXY_PREFIX + sp + "?session_key=abc"
+            backend = self.proxied_backend_path(public.split("?")[0])
+            self.assertTrue(await self.resolve("GET", backend), f"{public} -> {backend} is not a backend route")
+            self.assertNotIn("api/", sp, "statusPath is relative to /apps/<app>/api/; a leading api/ doubles the prefix")
+
+    async def test_old_double_api_value_would_have_404ed(self):
+        backend = self.proxied_backend_path(self.PROXY_PREFIX + "api/status")
+        self.assertEqual(backend, "/api/api/status")
+        self.assertFalse(await self.resolve("GET", backend))
+
+    async def test_every_page_fetch_maps_to_a_registered_route(self):
+        found = set()
+        for f in (ROOT / "ui" / "dist").glob("*.mjs"):
+            found |= set(re.findall(r"\$\{(?:BASE|apiBase)\}(/[A-Za-z0-9/_-]*)", f.read_text()))
+        self.assertTrue({"/ws-ticket", "/settings", "/settings/keys", "/diag"} <= {p.rstrip("/") for p in found}, found)
+        for tail in sorted(found):
+            tail = tail + "x" if tail.endswith("/") else tail  # template literal segment such as /settings/keys/${provider}
+            backend = self.proxied_backend_path(self.PROXY_PREFIX + tail.lstrip("/"))
+            ok = [m for m in ("GET", "POST", "PUT", "DELETE") if await self.resolve(m, backend)]
+            self.assertTrue(ok, f"page fetch {tail} -> {backend} has no backend route")
+
+    async def test_status_route_stays_signed_and_uses_the_raw_target_with_query(self):
+        # The gateway signs /api/<path>?<query>; the chip adds ?session_key=. guard() verifies request.raw_path (path + query).
+        import os, time, tempfile
+        from pathlib import Path
+        from aiohttp.test_utils import TestClient, TestServer
+        from backend import auth, main
+        from backend.settings import Settings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = main.Ctx(settings=Settings(Path(tmp)), secret="s3", gateway_origin="http://127.0.0.1:8123", port=8123)
+            async with TestClient(TestServer(main.make_app(ctx))) as c:
+                target = "/api/status?session_key=abc%20d"
+                self.assertEqual((await c.get(target)).status, 401, "unsigned must be refused")
+                nonce = os.urandom(16).hex()
+                h = {"X-KiroCrew-Proxy-V2": auth.sign_v2(secret="s3", ts=int(time.time()), nonce=nonce, method="GET", target=target, body=b""),
+                     "X-KiroCrew-Proxy-Nonce": nonce}
+                r = await c.get(target, headers=h)
+                self.assertEqual(r.status, 200)
+                self.assertIn((await r.json())["state"], ("ok", "warn"))
