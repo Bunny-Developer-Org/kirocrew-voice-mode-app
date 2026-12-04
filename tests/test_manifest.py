@@ -92,9 +92,15 @@ class ManifestStaticTests(unittest.TestCase):
         self.assertIn("info.session.sessionKey", src)
         self.assertNotIn("autoStart", src)
 
+    def test_a_page_conversation_yields_to_a_session_chip_and_start_is_never_silent(self):
+        src = (ROOT / "ui" / "dist" / "voice-store.mjs").read_text()
+        self.assertIn("if (isActive() && key !== state.sessionKey) stop('session changed')", src)
+        self.assertIn("Voice is already running", src)
+        self.assertIn("placeOf(window.location)", src)
+
     def test_store_releases_the_mic_on_every_exit_path(self):
         src = (ROOT / "ui" / "dist" / "voice-store.mjs").read_text()
-        for needle in ("e.t === 'closed' || e.t === 'socket_closed'", "pagehide", "window.location.pathname !== startPath",
+        for needle in ("e.t === 'closed' || e.t === 'socket_closed'", "pagehide", "stop('navigated away')",
                        "'session changed'", "c.close()", "clearInterval(navTimer)"):
             self.assertIn(needle, src, needle)
 

@@ -124,7 +124,7 @@ class DiagAndSingleSessionTests(HttpBase):
         self.assertEqual(data["principalKind"], "absent-or-invalid")
         self.assertNotIn(SECRET, json.dumps(data))
 
-    async def test_only_one_page_socket_at_a_time(self):
+    async def test_a_new_page_socket_replaces_the_open_one(self):
         async def ticket():
             r = await self.client.post("/api/ws-ticket", headers=signed("POST", "/api/ws-ticket"))
             return (await r.json())["ticket"]
@@ -133,16 +133,38 @@ class DiagAndSingleSessionTests(HttpBase):
             return await self.client.ws_connect("/ws", protocols=("vm.v1", f"vm-ticket.{t}"), headers={"Origin": "http://localhost:8123"})
 
         first = await connect(await ticket())
-        with self.assertRaises(aiohttp.WSServerHandshakeError) as cm:
-            await connect(await ticket())
-        self.assertEqual(cm.exception.status, 409)
-        await first.close()
+        await first.send_str(json.dumps({"t": "start", "provider": "test"}))
+        await first.receive()
+        first_session = self.ctx.current
+        second = await connect(await ticket())  # e.g. Talk in a session while the app page still holds a socket
+        msgs = []
+        while True:
+            m = await first.receive()
+            if m.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING):
+                break
+            msgs.append(json.loads(m.data))
+        self.assertEqual(first.close_code, 4001)
+        self.assertIn({"t": "closed", "reason": "replaced"}, msgs)
+        self.assertFalse(first_session.active)
+        self.assertIsNot(self.ctx.current, first_session)
+        await second.send_str(json.dumps({"t": "start", "provider": "test"}))
+        self.assertEqual(json.loads((await second.receive()).data)["state"], "listening")
+        self.assertTrue(self.ctx.ws_open)
+        await second.close()
         for _ in range(50):
             if not self.ctx.ws_open:
                 break
             await asyncio.sleep(0.01)
-        again = await connect(await ticket())
-        await again.close()
+        self.assertFalse(self.ctx.ws_open)
+
+    async def test_replacement_still_requires_origin_and_ticket(self):
+        r = await self.client.post("/api/ws-ticket", headers=signed("POST", "/api/ws-ticket"))
+        t = (await r.json())["ticket"]
+        first = await self.client.ws_connect("/ws", protocols=("vm.v1", f"vm-ticket.{t}"), headers={"Origin": "http://localhost:8123"})
+        with self.assertRaises(aiohttp.WSServerHandshakeError):
+            await self.client.ws_connect("/ws", protocols=("vm.v1", "vm-ticket.forged"), headers={"Origin": "http://localhost:8123"})
+        self.assertFalse(first.closed, "a refused newcomer must not close the open conversation")
+        await first.close()
 
 
 class SettingsRouteTests(HttpBase):

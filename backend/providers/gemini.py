@@ -119,7 +119,10 @@ class GeminiProvider(Provider):
             if msg and "setupComplete" in msg:
                 self._ready = True
                 return
-        raise ConnectionError("gemini: no setupComplete")
+        # Keep the vendor's close code and reason: it is how a refused setup explains itself (no key in it).
+        code = getattr(self._sock, "close_code", None)
+        reason = getattr(self._sock, "close_reason", None)
+        raise ConnectionError("gemini: no setupComplete" + (f" (close {code} {str(reason or '')[:100]})" if code else ""))
 
     # -- client messages -----------------------------------------------------
     async def _send(self, obj: dict[str, Any]) -> None:

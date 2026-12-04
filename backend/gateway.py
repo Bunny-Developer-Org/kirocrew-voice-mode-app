@@ -47,7 +47,7 @@ def slot_key(session_key: str) -> str:
     """The dashboard SLOT key for a session key.
 
     The session-control host hands a chip `session.sessionKey` = `dashboard:<slot key>` (static/dist first-load-0
-    `a0(e){return e?\`dashboard:${e}\`:\`\`}`), while `/api/chat` and the slot list speak slot keys
+    `a0(e){return e?(backtick)dashboard:${e}(backtick):(empty)}`), while `/api/chat` and the slot list speak slot keys
     (`chat-172-...`; dashboard/chat_api/chat_send.py `body.get("slot")`, chat_utils_slots._history_key_for adds the
     prefix). Sending the session key made every call address a slot that does not exist (404 slot_not_found).
     """
