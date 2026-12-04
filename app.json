@@ -7,6 +7,7 @@
   "license": "Apache-2.0",
   "minKiroCrewVersion": "0.15.0",
   "defaultEnabled": false,
+  "iconPath": "assets/icon.png",
   "platform": { "os": ["macos"] },
   "permissions": {
     "api": [
