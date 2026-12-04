@@ -25,6 +25,7 @@ class ScriptedProvider(pb.Provider):
         self.reconnected = 0
         self.q: asyncio.Queue = asyncio.Queue()
         self.fail_connect = False
+        self.events_sent: list[str] = []
 
     async def connect(self):
         if self.fail_connect:
@@ -39,6 +40,9 @@ class ScriptedProvider(pb.Provider):
     async def update_language(self, bcp47):
         self.langs.append(bcp47)
         return "context_update"
+
+    async def send_event(self, text):
+        self.events_sent.append(text)
 
     async def playback_idle(self):
         self.idle_calls += 1

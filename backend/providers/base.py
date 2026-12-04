@@ -117,6 +117,10 @@ class Provider:
         """Returns the method used: context_update | reconnect | hint."""
         raise NotImplementedError
 
+    async def send_event(self, text: str) -> None:
+        """Tell the model something happened (a session event) so it can say a short summary aloud."""
+        raise NotImplementedError
+
     async def playback_idle(self) -> None:
         """Page reports its playback buffer drained (Grok sends response.create here)."""
 

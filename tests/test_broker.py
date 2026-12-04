@@ -20,7 +20,7 @@ class Clock:
 
 
 class Harness:
-    def __init__(self, slots=None, details=None, focus="", allow_other=False):
+    def __init__(self, slots=None, details=None, focus="", allow_other=False, **broker_kw):
         self.gw = FakeGateway(slots or [slot("k1", "Alpha build", last=3), slot("k2", "Beta docs", last=2), slot("k3", "Alpha review", last=1)], details)
         self.events = []
         self.langs = []
@@ -37,7 +37,7 @@ class Harness:
         async def on_stop():
             self.stopped += 1
 
-        self.broker = Broker(self.gw, emit=emit, on_language=on_lang, on_stop=on_stop, focus_key=focus, allow_other_sessions=allow_other, clock=self.clock)
+        self.broker = Broker(self.gw, emit=emit, on_language=on_lang, on_stop=on_stop, focus_key=focus, allow_other_sessions=allow_other, clock=self.clock, **broker_kw)
 
     def ev(self, t):
         return [e for e in self.events if e["t"] == t]
@@ -332,7 +332,7 @@ class OtherToolTests(unittest.IsolatedAsyncioTestCase):
 
 class SurfaceTests(unittest.TestCase):
     def test_tool_set_is_exactly_the_planned_one(self):
-        self.assertEqual(bk.TOOL_NAMES, {"list_sessions", "get_status", "read_latest", "send_instruction", "cancel_pending", "set_language", "stop_listening"})
+        self.assertEqual(bk.TOOL_NAMES, {"list_sessions", "get_status", "read_latest", "relay_user_request", "send_instruction", "cancel_pending", "set_language", "stop_listening"})
 
     def test_gateway_module_reaches_only_allowed_paths(self):
         src = (ROOT / "backend" / "gateway.py").read_text()

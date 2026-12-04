@@ -134,6 +134,16 @@ class GrokProvider(Provider):
         if not self._outstanding:
             self._want_continue = True  # response.create waits for playback_idle()
 
+    async def send_event(self, text: str) -> None:
+        """A session event as a user message item; `response.create` follows once playback has drained (docs: avoid
+        overlapping audio). UNVERIFIED which role the realtime API prefers for app-side notices."""
+        if not self._ready:
+            return
+        await self._send({"type": "conversation.item.create", "item": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}})
+        if not self._outstanding:
+            self._want_continue = True
+
     async def playback_idle(self) -> None:
         if self._want_continue and not self._outstanding:
             self._want_continue = False
