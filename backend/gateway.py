@@ -181,7 +181,7 @@ class GatewayClient:
             )
             if status in (401, 403) and attempt == 0:
                 continue
-            if status != 200:
+            if status not in (200, 202):  # 202: accepted, waiting for fair admission (chat_send.py ~1923)
                 # Status and the gateway's `code` token only: the body of a refusal may echo request content.
                 code = data.get("code") if isinstance(data, dict) else ""
                 code = code if isinstance(code, str) and _CODE_RE.match(code) else ""
@@ -218,5 +218,9 @@ class GatewayClient:
     async def send_chat(self, key: str, text: str) -> dict[str, Any]:
         """POST /api/chat. While the session is busy an app's send is QUEUED (it never steers a running turn;
         only a person's send steers: dashboard/chat_api/chat_send.py:354,1109-1124 and the queue reply at :1276)."""
-        data = await self._call("POST", "/api/chat", json_body={"slot": slot_key(key), "message": text})
+        # ?ws=1: "WS mode: return JSON immediately, chunks delivered via WebSocket" (chat_send.py ~1451-1452 and the
+        # receipt at ~1915-1925). Without it the reply is a text/event-stream that stays open until the session's
+        # turn ends, which is what held the voice model's tool call (and the spoken ack) for up to 20 s.
+        data = await self._call("POST", "/api/chat", params={"ws": "1"},
+                                json_body={"slot": slot_key(key), "message": text})
         return {"queued": bool(isinstance(data, dict) and data.get("queued") is True)}

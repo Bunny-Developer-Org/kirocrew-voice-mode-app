@@ -26,6 +26,7 @@ class FakeGatewayHTTP:
 
     def __init__(self):
         self.calls = []
+        self.params = []
         self.rows = [{"key": SLOT, "title": "Untitled session", "running": False, "pending_approval": False,
                       "queue_depth": 0, "messages": 4, "last_message": "Settings > About shows the transcript."},
                      {"key": "chat-9", "title": "Other", "running": True, "messages": 2}]
@@ -33,6 +34,7 @@ class FakeGatewayHTTP:
     async def __call__(self, method, url, *, headers=None, params=None, json=None):
         path = url.split("http://gw", 1)[1]
         self.calls.append((method, path, json))
+        self.params.append((path, dict(params or {})))
         if path == "/api/apps/voice-mode/token":
             return 200, {"token": "t", "expires_in": 600}
         if method == "GET" and path == "/api/chat/slots":
@@ -64,10 +66,12 @@ class GatewayLiveShapeTests(unittest.TestCase):
         self.assertIn("Settings > About", d["last_assistant"])
         self.assertFalse(any(p.startswith("/api/chat/slots/") for _, p, _ in fake.calls), fake.calls)
 
-    def test_send_uses_the_slot_key(self):
+    def test_send_uses_the_slot_key_and_the_immediate_json_mode(self):
         fake = FakeGatewayHTTP()
         asyncio.run(client(fake).send_chat(SESSION, "where is the transcript?"))
         self.assertEqual(fake.calls[-1], ("POST", "/api/chat", {"slot": SLOT, "message": "where is the transcript?"}))
+        path, params = fake.params[-1]
+        self.assertEqual(params.get("ws"), "1", "without ?ws=1 the gateway streams the whole turn as SSE")
 
     def test_unknown_session_errors_carry_status_and_code_but_never_the_body_text(self):
         fake = FakeGatewayHTTP()
@@ -91,6 +95,41 @@ class GatewayLiveShapeTests(unittest.TestCase):
         with self.assertRaises(GatewayError) as cm:
             asyncio.run(GatewayClient(base="http://gw", app_name="voice-mode", secret="s", transport=transport).list_slots())
         self.assertEqual(cm.exception.code, "")
+
+
+class TransportStreamTests(unittest.IsolatedAsyncioTestCase):
+    """The real aiohttp transport must not read an event stream to its end (that was the 20 s silent wait)."""
+
+    async def test_event_stream_reply_returns_at_once(self):
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+        from backend.main import aiohttp_transport
+
+        async def sse(request):
+            resp = web.StreamResponse()
+            resp.content_type = "text/event-stream"
+            await resp.prepare(request)
+            await resp.write(b"data: {}\n\n")
+            await asyncio.sleep(30)  # a session turn that keeps running
+            return resp
+
+        app = web.Application()
+        app.router.add_post("/api/chat", sse)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            status, data = await asyncio.wait_for(
+                aiohttp_transport("POST", str(server.make_url("/api/chat")), json={"slot": "x", "message": "y"}), 2)
+            self.assertEqual((status, data), (200, {"stream": True}))
+        finally:
+            await server.close()
+
+    async def test_transport_failures_become_gateway_errors(self):
+        from backend.main import aiohttp_transport
+        with self.assertRaises(GatewayError) as cm:
+            await aiohttp_transport("GET", "http://127.0.0.1:9/api/chat/slots")
+        self.assertEqual(cm.exception.code, "transport")
+        self.assertIn("ClientConnectorError", str(cm.exception))
 
 
 class BrokerErrorSurfaceTests(unittest.IsolatedAsyncioTestCase):
