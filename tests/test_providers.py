@@ -7,7 +7,7 @@ from backend.broker import TOOL_DECLARATIONS
 from backend.providers import base as pb
 from backend.providers.gemini import ENDPOINT as GEM_URL, GeminiProvider
 from backend.providers.grok import GrokProvider
-from tests.fakes import FakeConnector, FakeSocket
+from tests.fakes import FakeConnectionClosed, FakeConnector, FakeSocket
 
 KEY = "AIzaSyTESTKEY0123456789abcdefghij"
 
@@ -56,8 +56,37 @@ class GeminiTests(unittest.IsolatedAsyncioTestCase):
         decls = {d["name"]: d for d in setup["tools"][0]["functionDeclarations"]}
         self.assertEqual(set(decls), {t["name"] for t in TOOL_DECLARATIONS})
         self.assertEqual(decls["get_status"]["behavior"], "NON_BLOCKING")
-        self.assertNotIn("behavior", decls["send_instruction"])
+        for name in ("send_instruction", "cancel_pending", "set_language", "stop_listening"):
+            self.assertEqual(decls[name]["behavior"], "BLOCKING", name)
         self.assertNotIn("parameters", decls["list_sessions"])  # empty schema is omitted
+
+    async def test_schema_field_can_switch_to_parameters_json_schema(self):
+        s = FakeSocket([{"setupComplete": {}}])
+        p, _ = self.make(s, schema_field="parametersJsonSchema")
+        await p.connect()
+        decls = {d["name"]: d for d in s.sent_json()[0]["setup"]["tools"][0]["functionDeclarations"]}
+        self.assertIn("parametersJsonSchema", decls["get_status"])
+        self.assertNotIn("parameters", decls["get_status"])
+
+    async def test_no_audio_before_setup_complete_or_during_reconnect(self):
+        s1 = FakeSocket([{"setupComplete": {}}])
+        s2 = FakeSocket()
+        p, _ = self.make(s1, s2)
+        await p.send_audio(b"\x00\x01")  # not connected yet: dropped, no error
+        await p.connect()
+        await p.send_audio(b"\x00\x01")
+        self.assertEqual(sum(1 for m in s1.sent_json() if "realtimeInput" in m), 1)
+        # reconnect: setupComplete is delayed; audio sent meanwhile must be dropped
+        recon = asyncio.create_task(p.reconnect())
+        await asyncio.sleep(0.01)
+        await p.send_audio(b"\x00\x01")
+        self.assertEqual([m for m in s2.sent_json() if "realtimeInput" in m], [])
+        s2.feed({"setupComplete": {}})
+        await asyncio.wait_for(recon, 2)
+        await p.send_audio(b"\x00\x01")
+        self.assertEqual(len([m for m in s2.sent_json() if "realtimeInput" in m]), 1)
+        self.assertIn("setup", s2.sent_json()[0], "setup is the first frame on the new socket")
+        await p.close()
 
     async def test_connect_fails_without_setup_complete(self):
         s = FakeSocket()
@@ -172,11 +201,32 @@ class GrokTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(se["turn_detection"], {"type": "server_vad"})
         self.assertEqual(se["resumption"], {"enabled": True})
         self.assertEqual(se["reasoning"], {"effort": "none"})
-        self.assertEqual(se["audio"]["input"], {"format": {"type": "audio/pcm", "rate": 16000}, "transport": "binary"})
+        self.assertEqual(se["audio"]["input"], {"format": {"type": "audio/pcm", "rate": 16000}, "transport": "binary",
+                                                "transcription": {"model": "grok-transcribe"}})
         self.assertEqual(se["audio"]["output"], {"format": {"type": "audio/pcm", "rate": 24000}, "transport": "binary"})
         names = {t["name"] for t in se["tools"]}
         self.assertEqual(names, {t["name"] for t in TOOL_DECLARATIONS})
         self.assertTrue(all(t["type"] == "function" and "parameters" in t for t in se["tools"]))
+
+    async def test_audio_dropped_while_reconnecting(self):
+        s1, s2 = FakeSocket(), FakeSocket()
+        p, _ = self.make(s1, s2)
+        await p.connect()
+        await p.reconnect()
+        await p.send_audio(b"\x01\x02")
+        self.assertEqual(s2.sent[-1:], [b"\x01\x02"])
+        p._ready = False
+        await p.send_audio(b"\x03\x04")
+        self.assertNotIn(b"\x03\x04", s2.sent)
+        await p.close()
+
+    async def test_send_failure_propagates_to_the_caller(self):
+        s = FakeSocket()
+        p, _ = self.make(s)
+        await p.connect()
+        s.fail_send = FakeConnectionClosed("closed")
+        with self.assertRaises(FakeConnectionClosed):
+            await p.send_audio(b"\x00\x01")
 
     async def test_binary_audio_both_ways(self):
         s = FakeSocket()
@@ -246,7 +296,12 @@ class GrokTests(unittest.IsolatedAsyncioTestCase):
         p, _ = self.make(s)
         await p.connect()
         self.assertEqual(await p.update_language("de-DE"), "hint+instructions")
-        self.assertEqual(s.sent_json()[-1]["session"]["audio"]["input"]["transcription"]["language_hint"], "de")
+        audio = s.sent_json()[-1]["session"]["audio"]
+        self.assertEqual(audio["input"]["transcription"], {"model": "grok-transcribe", "language_hint": "de"})
+        # the whole block is resent so a shallow replace on the server cannot reset format/transport
+        self.assertEqual(audio["input"]["transport"], "binary")
+        self.assertEqual(audio["input"]["format"], {"type": "audio/pcm", "rate": 16000})
+        self.assertEqual(audio["output"]["transport"], "binary")
         self.assertEqual(await p.update_language("pt-BR"), "hint+instructions")
         self.assertEqual(s.sent_json()[-1]["session"]["audio"]["input"]["transcription"]["language_hint"], "pt-BR")
         self.assertEqual(await p.update_language("pl-PL"), "instructions")  # Polish is not in the documented list

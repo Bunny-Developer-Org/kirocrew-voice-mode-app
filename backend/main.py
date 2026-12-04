@@ -78,6 +78,7 @@ class Ctx:
         self.provider_factory = provider_factory
         self.transport = transport
         self.tickets = auth.TicketStore()
+        self.ws_open = False  # one page socket (one vendor session) per backend
         self.v2_cache = auth.ReplayCache()
         self.principal_cache = auth.ReplayCache()
         self.gateway = GatewayClient(base=self.gateway_origin or "http://127.0.0.1:0", app_name=APP_NAME,
@@ -89,7 +90,7 @@ def _json(data: Any, status: int = 200) -> web.Response:
 
 
 def _deny(status: int, code: str) -> web.HTTPException:
-    cls = {401: web.HTTPUnauthorized, 403: web.HTTPForbidden, 400: web.HTTPBadRequest}[status]
+    cls = {401: web.HTTPUnauthorized, 403: web.HTTPForbidden, 400: web.HTTPBadRequest, 409: web.HTTPConflict}[status]
     return cls(text=json.dumps({"code": code}), content_type="application/json")
 
 
@@ -138,7 +139,11 @@ async def _tls_probe(host: str) -> dict[str, Any]:
 
 async def diag(request: web.Request) -> web.Response:
     ctx: Ctx = request.app[CTX_KEY]
-    await guard(request, ctx, owner=False)
+    raw, _ = await guard(request, ctx, owner=False)
+    # S10: tell step 1 which principal kind the page's scoped client reaches the proxy as. Owner routes need "owner-session".
+    claim = auth.verify_principal(
+        request.headers.get("X-KiroCrew-Principal", ""), method=request.method, target=request.raw_path,
+        body=raw, cache=ctx.principal_cache, secret=ctx.secret)
     imports = {}
     for mod in ("aiohttp", "websockets", "kiro_crew"):
         try:
@@ -155,7 +160,8 @@ async def diag(request: web.Request) -> web.Response:
     except Exception as exc:
         token = {"ok": False, "error": str(exc)[:160]}
     tls = await asyncio.gather(*(_tls_probe(h) for h in VENDOR_HOSTS))
-    return _json({"port": ctx.port, "envPresent": {n: bool(os.environ.get(n)) for n in env_names},
+    return _json({"port": ctx.port, "principalKind": claim.kind if claim else "absent-or-invalid",
+                  "envPresent": {n: bool(os.environ.get(n)) for n in env_names},
                   "imports": imports, "tls": tls, "tokenExchange": token,
                   "keysFileMode": oct(ctx.settings.keys_file_mode() or 0)})
 
@@ -240,8 +246,15 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
     ticket = auth.ticket_from_subprotocols(request.headers.get("Sec-WebSocket-Protocol"))
     if not ctx.tickets.consume(ticket):
         raise _deny(403, "ticket_invalid")
+    if ctx.ws_open:
+        raise _deny(409, "session_already_open")
+    ctx.ws_open = True
     ws = web.WebSocketResponse(protocols=("vm.v1",), max_msg_size=WS_MAX_MSG, heartbeat=20)
-    await ws.prepare(request)
+    try:
+        await ws.prepare(request)
+    except BaseException:
+        ctx.ws_open = False
+        raise
     session = VoiceSession(page=_WsPage(ws), settings=ctx.settings, gateway=ctx.gateway,
                            provider_factory=ctx.provider_factory)
     try:
@@ -258,6 +271,7 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
             elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
                 break
     finally:
+        ctx.ws_open = False
         await session.close()
     return ws
 

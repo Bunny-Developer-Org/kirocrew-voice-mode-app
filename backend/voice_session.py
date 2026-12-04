@@ -28,7 +28,7 @@ from .providers.base import (
 from .settings import Settings
 
 TICK_SECONDS = 10.0
-PLAYBACK_FALLBACK_SECONDS = 2.0
+PLAYBACK_FALLBACK_SECONDS = 5.0  # max wait for the page's playback-idle report before response.create
 MAX_UPLINK_FRAME = 16000  # bytes; a legitimate 100 ms frame is 3200
 
 
@@ -69,16 +69,23 @@ class VoiceSession:
         self._pump: asyncio.Task[None] | None = None
         self._watch: asyncio.Task[None] | None = None
         self._calls: dict[str, asyncio.Task[None]] = {}
+        self._bg: set[asyncio.Task[None]] = set()  # fire-and-forget tasks kept alive (asyncio holds weak refs)
         self._started_at = 0.0
         self._counted_until = 0.0
         self._last_activity = 0.0
         self._half_duplex = False
         self._speaking = False
         self._ptt = False
+        self._failing = False
         self._bytes_up = 0
         self._frames_up = 0
 
     # -- helpers -----------------------------------------------------------------
+    def _spawn(self, coro: Any) -> None:
+        task = asyncio.create_task(coro)
+        self._bg.add(task)
+        task.add_done_callback(self._bg.discard)
+
     async def _err(self, message: str) -> None:
         await self._page.send_json({"t": "error", "message": message})
 
@@ -124,8 +131,17 @@ class VoiceSession:
         assert self.provider is not None
         try:
             await self.provider.send_audio(pcm)
-        except ConnectionError:
-            pass  # the pump reports the closed socket
+        except Exception as exc:
+            # websockets' ConnectionClosed is not a ConnectionError; nothing here may reach the page socket.
+            await self._fail_provider(type(exc).__name__)
+
+    async def _fail_provider(self, kind: str) -> None:
+        """Report a vendor-side failure once and end the session; never raise into the page socket."""
+        if not self.active or self._failing:
+            return
+        self._failing = True
+        await self._err(f"voice connection failed: {kind}")
+        self._spawn(self.stop("provider_closed"))
 
     # -- lifecycle --------------------------------------------------------------------
     async def _start(self, msg: dict[str, Any]) -> None:
@@ -162,6 +178,7 @@ class VoiceSession:
             self.broker = None
             return await self._err(f"could not connect to {name}: {type(exc).__name__}")
         self.provider, self._mode = provider, name
+        self._failing = False
         self._reset_counters()
         self._pump = asyncio.create_task(self._pump_events(provider))
         self._watch = asyncio.create_task(self._watchdog())
@@ -177,7 +194,8 @@ class VoiceSession:
             return
         self._flush_usage()
         self._mode = ""
-        for task in (self._watch, *self._calls.values()):
+        watch, self._watch = self._watch, None
+        for task in (watch, *self._calls.values()):
             if task and task is not asyncio.current_task():
                 task.cancel()
         self._calls.clear()
@@ -189,6 +207,8 @@ class VoiceSession:
             pump.cancel()
         if self.broker and self.broker.pending:
             await self.broker.reject(self.broker.pending.id)
+        if self.broker:
+            self.broker.close()
         self.broker = None
         await self._page.send_json({"t": "closed", "reason": reason})
 
@@ -197,7 +217,7 @@ class VoiceSession:
 
     async def _on_stop(self) -> None:
         # Called from a tool task; stop() must not cancel itself.
-        asyncio.create_task(self.stop("model_requested"))
+        self._spawn(self.stop("model_requested"))
 
     async def _on_language(self, tag: str) -> str:
         assert self.provider is not None
@@ -224,7 +244,7 @@ class VoiceSession:
             await self.stop("idle")
 
     async def _watchdog(self) -> None:
-        while True:
+        while self.active:
             await asyncio.sleep(self._tick_seconds)
             await self.tick()
 
@@ -252,7 +272,9 @@ class VoiceSession:
                         if task:
                             task.cancel()  # the result is dropped; a pending send stays pending
                 elif isinstance(ev, GoAway):
+                    await self._page.send_json({"t": "state", "state": "reconnecting", "provider": self._mode})
                     await provider.reconnect()
+                    await self._page.send_json({"t": "state", "state": "listening", "provider": self._mode})
                 elif isinstance(ev, ProviderError):
                     await self._err(ev.message)
                 elif isinstance(ev, Resumable):
@@ -262,9 +284,9 @@ class VoiceSession:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            await self._err(f"voice connection failed: {type(exc).__name__}")
+            await self._fail_provider(type(exc).__name__)
         if self.active and self.provider is provider:
-            asyncio.create_task(self.stop("provider_closed"))
+            self._spawn(self.stop("provider_closed"))
 
     async def _run_tool(self, provider: Provider, call: ToolCall) -> None:
         assert self.broker is not None
@@ -272,10 +294,19 @@ class VoiceSession:
         result = await self.broker.execute(call.name, call.args)
         decl = next((d for d in TOOL_DECLARATIONS if d["name"] == call.name), None)
         scheduling = "WHEN_IDLE" if decl and decl.get("async") else None
-        await provider.send_tool_result(call.call_id, call.name, result, scheduling=scheduling)
+        try:
+            await provider.send_tool_result(call.call_id, call.name, result, scheduling=scheduling)
+        except Exception as exc:
+            self._calls.pop(call.call_id, None)
+            return await self._fail_provider(type(exc).__name__)
         self._calls.pop(call.call_id, None)
         await self._page.send_json({"t": "tool", "name": call.name, "status": "done"})
-        # Grok: response.create must wait for playback; fall back to a timer if the page never reports idle.
-        await asyncio.sleep(PLAYBACK_FALLBACK_SECONDS)
+        # Grok: response.create must not overlap playback. Nothing playing -> continue at once;
+        # otherwise the page's `playback idle` message releases it, with a timeout as the backstop.
+        if self._speaking:
+            await asyncio.sleep(PLAYBACK_FALLBACK_SECONDS)
         if self.provider is provider:
-            await provider.playback_idle()
+            try:
+                await provider.playback_idle()
+            except Exception as exc:
+                await self._fail_provider(type(exc).__name__)

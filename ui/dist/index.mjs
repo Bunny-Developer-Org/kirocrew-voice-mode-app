@@ -55,13 +55,24 @@ function Talk({ api, settings, focusKey }) {
   const [provider, setProvider] = useState(settings.config.provider)
   const [halfDuplex, setHalfDuplex] = useState(false)
   const active = state.status === 'listening'
+  // B1: the confirm button arms only after the SAME pending card has been visible for 1.5 s; any change re-arms the delay.
+  const pendingId = state.pending ? state.pending.pendingId : ''
+  const [armedId, setArmedId] = useState('')
+  useEffect(() => {
+    setArmedId('')
+    if (!pendingId) return undefined
+    const t = setTimeout(() => setArmedId(pendingId), 1500)
+    return () => clearTimeout(t)
+  }, [pendingId])
+  const armed = !!pendingId && armedId === pendingId
 
   useEffect(() => {
+    if (!active) return undefined
     const down = (e) => { if (e.code === 'Space' && !e.repeat && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) client.ptt(true) }
     const up = (e) => { if (e.code === 'Space') client.ptt(false) }
     window.addEventListener('keydown', down); window.addEventListener('keyup', up)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
-  }, [client])
+  }, [client, active])
 
   const start = async () => {
     dispatch({ t: 'error', message: '' })
@@ -102,10 +113,11 @@ function Talk({ api, settings, focusKey }) {
       state.error && h('div', { role: 'alert', style: { color: '#c33' } }, state.error),
       state.notice && h('div', { role: 'status' }, state.notice)),
     state.pending && h('div', { style: { ...box, borderColor: '#d90' }, role: 'alertdialog', 'aria-label': 'Confirm message' },
-      h('div', null, h('b', null, 'Send to: '), state.pending.title),
+      h('div', null, h('b', null, 'Send to: '), state.pending.title, ` (session …${state.pending.keyTail})`),
+      state.pending.targetPendingApproval && h('div', { style: { color: '#c60' } }, 'Warning: this session is waiting for an approval.'),
       h('pre', { style: { whiteSpace: 'pre-wrap', margin: '8px 0' } }, state.pending.text),
       h('div', { style: row },
-        h('button', { style: btn, onClick: (ev) => { if (client.confirm(state.pending, ev.nativeEvent)) dispatch({ t: 'pending_cleared', pendingId: state.pending.pendingId }) } }, 'Confirm send'),
+        h('button', { style: btn, disabled: !armed, onClick: (ev) => { client.confirm(state.pending, ev.nativeEvent) } }, armed ? 'Confirm send' : 'Confirm send (wait…)'),
         h('button', { style: btn, onClick: () => client.reject(state.pending) }, 'Cancel'))),
     h('div', { style: box, 'aria-live': 'polite' },
       state.lines.length === 0 ? h('div', { style: { opacity: .6 } }, 'Transcript appears here.') :

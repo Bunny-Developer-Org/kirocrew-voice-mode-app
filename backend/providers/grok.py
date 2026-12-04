@@ -75,6 +75,17 @@ class GrokProvider(Provider):
         self._swap: asyncio.Future[None] | None = None
         self._outstanding: set[str] = set()
         self._want_continue = False
+        self._ready = False
+
+    def _audio(self, language_hint: str = "") -> dict[str, Any]:
+        # S11: user transcript events need a transcription model [docs, OpenAI-compat section].
+        transcription: dict[str, Any] = {"model": "grok-transcribe"}
+        if language_hint:
+            transcription["language_hint"] = language_hint
+        return {
+            "input": {"format": {"type": "audio/pcm", "rate": 16000}, "transport": "binary", "transcription": transcription},
+            "output": {"format": {"type": "audio/pcm", "rate": 24000}, "transport": "binary"},
+        }
 
     def _session(self) -> dict[str, Any]:
         return {
@@ -86,10 +97,7 @@ class GrokProvider(Provider):
                 "tools": function_tools(self._tools),
                 "reasoning": {"effort": self._effort},
                 "resumption": {"enabled": True},
-                "audio": {
-                    "input": {"format": {"type": "audio/pcm", "rate": 16000}, "transport": "binary"},
-                    "output": {"format": {"type": "audio/pcm", "rate": 24000}, "transport": "binary"},
-                },
+                "audio": self._audio(),
             },
         }
 
@@ -97,9 +105,13 @@ class GrokProvider(Provider):
         url = f"{ENDPOINT}?model={MODEL}"
         if self._conversation_id:
             url += f"&conversation_id={self._conversation_id}"
+        self._ready = False
         self._sock = await self._connector(url, {"Authorization": f"Bearer {self._key}"})
         self._it = self._sock.__aiter__()
         await self._sock.send(json.dumps(self._session()))
+        # shortcut: ready as soon as session.update is sent; waiting for `session.updated` is not
+        # done because that event name is unverified. Frames sent in between are queued by the server.
+        self._ready = True
 
     async def _send(self, obj: dict[str, Any]) -> None:
         if self._sock is None:
@@ -107,6 +119,8 @@ class GrokProvider(Provider):
         await self._sock.send(json.dumps(obj))
 
     async def send_audio(self, pcm: bytes) -> None:
+        if not self._ready or self._sock is None:
+            return
         if self._sock is None:
             raise ConnectionError("grok: not connected")
         await self._sock.send(pcm)  # binary transport: raw PCM16 LE, no header
@@ -132,7 +146,9 @@ class GrokProvider(Provider):
         hint = bcp47 if bcp47 in HINT_LANGS else (base if base in HINT_LANGS else "")
         method = "instructions"
         if hint:
-            session["audio"] = {"input": {"transcription": {"language_hint": hint}}}
+            # Resend the WHOLE audio block: if the server replaces `audio` shallowly, a partial
+            # object would reset format and transport [unverified, needs a live gate].
+            session["audio"] = self._audio(hint)
             method = "hint+instructions"
         await self._send({"type": "session.update", "session": session})
         return method
@@ -141,6 +157,7 @@ class GrokProvider(Provider):
         loop = asyncio.get_running_loop()
         self._swap = loop.create_future()
         old = self._sock
+        self._ready = False
         try:
             self._sock = None
             if old is not None:

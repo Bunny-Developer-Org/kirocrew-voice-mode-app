@@ -43,14 +43,18 @@ MODEL = "models/gemini-4-live"
 DEFAULT_VOICE = "Kore"
 
 
-def function_declarations(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def function_declarations(tools: list[dict[str, Any]], schema_field: str = "parameters") -> list[dict[str, Any]]:
+    """``schema_field`` is "parameters" (OpenAPI-style) or "parametersJsonSchema" (plain JSON Schema).
+
+    UNVERIFIED which one gemini-4-live accepts for lower-case types; switch at plan step 4 if setup is refused.
+    """
     out = []
     for t in tools:
         decl: dict[str, Any] = {"name": t["name"], "description": t["description"]}
         if t.get("parameters", {}).get("properties"):
-            decl["parameters"] = t["parameters"]
-        if t.get("async"):
-            decl["behavior"] = "NON_BLOCKING"
+            decl[schema_field] = t["parameters"]
+        # gemini-4-live runs calls NON_BLOCKING by default [docs: live-api/tools], so BLOCKING is explicit.
+        decl["behavior"] = "NON_BLOCKING" if t.get("async") else "BLOCKING"
         out.append(decl)
     return out
 
@@ -61,7 +65,7 @@ class GeminiProvider(Provider):
     def __init__(
         self, *, api_key: str, connector: Connector, instructions_for: "callable",
         tools: list[dict[str, Any]], language: str = "en-US", voice: str = "",
-        language_method: str = "context_update",
+        language_method: str = "context_update", schema_field: str = "parameters",
     ) -> None:
         self._key = api_key
         self._connector = connector
@@ -70,6 +74,8 @@ class GeminiProvider(Provider):
         self._language = language
         self._voice = voice or DEFAULT_VOICE
         self.language_method = language_method
+        self._schema_field = schema_field
+        self._ready = False  # True only between setupComplete and the next reconnect
         self._sock: Socket | None = None
         self._it: Any = None
         self._handle = ""
@@ -90,7 +96,7 @@ class GeminiProvider(Provider):
                     },
                 },
                 "systemInstruction": {"parts": [{"text": self._instructions_for(self._language)}]},
-                "tools": [{"functionDeclarations": function_declarations(self._tools)}],
+                "tools": [{"functionDeclarations": function_declarations(self._tools, self._schema_field)}],
                 "inputAudioTranscription": {},
                 "outputAudioTranscription": {},
                 "sessionResumption": resumption,
@@ -111,6 +117,7 @@ class GeminiProvider(Provider):
                 break
             msg = safe_json(raw)
             if msg and "setupComplete" in msg:
+                self._ready = True
                 return
         raise ConnectionError("gemini: no setupComplete")
 
@@ -123,6 +130,8 @@ class GeminiProvider(Provider):
         await self._sock.send(json.dumps(obj))
 
     async def send_audio(self, pcm: bytes) -> None:
+        if not self._ready:
+            return  # nothing may precede setupComplete (setup / reconnect window)
         await self._send({"realtimeInput": {"audio": {
             "data": base64.b64encode(pcm).decode("ascii"), "mimeType": "audio/pcm;rate=16000"}}})
 
@@ -149,6 +158,7 @@ class GeminiProvider(Provider):
         loop = asyncio.get_running_loop()
         self._swap = loop.create_future()
         old = self._sock
+        self._ready = False
         try:
             self._sock = None
             if old is not None:

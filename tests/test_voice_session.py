@@ -6,7 +6,8 @@ from pathlib import Path
 from backend import voice_session as vs
 from backend.providers import base as pb
 from backend.settings import Settings
-from tests.fakes import FakeGateway, FakePage, slot
+from backend.providers.gemini import GeminiProvider
+from tests.fakes import FakeConnectionClosed, FakeConnector, FakeGateway, FakePage, FakeSocket, slot
 
 KEY = "AIzaSyTESTKEY0123456789abcdefghij"
 
@@ -197,7 +198,137 @@ class LifecycleTests(SessionBase):
         self.assertGreaterEqual(self.provider.idle_calls, 1)
 
 
+class WatchdogLoopTests(SessionBase):
+    """The real _watchdog loop, not tick() called by hand (S2)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.s._tick_seconds = 0.01
+
+    async def wait_closed(self, n=1):
+        for _ in range(200):
+            if len(self.page.of("closed")) >= n:
+                return
+            await asyncio.sleep(0.01)
+        self.fail("session never closed")
+
+    async def test_watchdog_exits_after_an_idle_stop(self):
+        await self.start()
+        watch = self.s._watch
+        self.assertIsNotNone(watch)
+        self.clock.t += 3 * 60 + 1
+        await self.wait_closed()
+        self.assertEqual(self.page.of("closed")[-1]["reason"], "idle")
+        await asyncio.sleep(0.05)
+        self.assertTrue(watch.done(), "watchdog must not outlive the session")
+        self.assertIsNone(self.s._watch)
+        n = len(self.page.of("meter"))
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(self.page.of("meter")), n, "no ticks after the stop")
+
+    async def test_restart_after_idle_has_exactly_one_live_watchdog(self):
+        await self.start()
+        first = self.s._watch
+        self.clock.t += 3 * 60 + 1
+        await self.wait_closed()
+        self.provider = ScriptedProvider()
+        self.clock.t += 1
+        await self.start()
+        second = self.s._watch
+        self.assertIsNot(first, second)
+        self.assertTrue(first.done())
+        await self.s.handle_text({"t": "stop"})
+        await asyncio.sleep(0.05)
+        self.assertTrue(second.done())
+
+    async def test_daily_cap_stop_also_ends_the_watchdog(self):
+        self.settings.update_config({"dailyCapMinutes": 1, "idleMinutes": 30})
+        await self.start()
+        watch = self.s._watch
+        self.clock.t += 61
+        await self.wait_closed()
+        await asyncio.sleep(0.05)
+        self.assertEqual(self.page.of("closed")[-1]["reason"], "daily_cap")
+        self.assertTrue(watch.done())
+
+
+class RealProviderFailureTests(unittest.IsolatedAsyncioTestCase):
+    """A vendor socket that raises something that is NOT a ConnectionError (S3)."""
+
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.settings = Settings(Path(self.tmp.name))
+        self.settings.set_key("gemini", KEY)
+        self.page = FakePage()
+        self.gw = FakeGateway([slot("k2", "Beta", last=2)], {"k2": {"last_assistant": "done"}})
+        self.sock = FakeSocket([{"setupComplete": {}}])
+        conn = FakeConnector(self.sock)
+        self.s = vs.VoiceSession(
+            page=self.page, settings=self.settings, gateway=self.gw, tick_seconds=3600,
+            provider_factory=lambda name, **kw: GeminiProvider(api_key=kw["api_key"], connector=conn, instructions_for=kw["instructions_for"],
+                                                              tools=kw["tools"], language=kw["language"], voice=kw["voice"]))
+        vs.PLAYBACK_FALLBACK_SECONDS = 0.01
+
+    async def asyncTearDown(self):
+        await self.s.close()
+        self.tmp.cleanup()
+
+    async def test_uplink_failure_is_reported_once_and_does_not_raise(self):
+        await self.s.handle_text({"t": "start", "provider": "gemini"})
+        await settle()
+        self.sock.fail_send = FakeConnectionClosed("1011 internal error")
+        for _ in range(5):
+            await self.s.handle_audio(b"\x00\x01" * 1600)  # must not raise into the page socket loop
+        await settle(20)
+        errors = [e for e in self.page.of("error") if "voice connection failed" in e["message"]]
+        self.assertEqual(len(errors), 1, "reported once")
+        self.assertEqual(self.page.of("closed")[-1]["reason"], "provider_closed")
+        self.assertFalse(self.s.active)
+
+    async def test_tool_result_send_failure_ends_session_cleanly(self):
+        await self.s.handle_text({"t": "start", "provider": "gemini"})
+        await settle()
+        self.sock.feed({"toolCall": {"functionCalls": [{"id": "c1", "name": "list_sessions", "args": {}}]}})
+        await settle()
+        self.sock.fail_send = FakeConnectionClosed("gone")
+        self.sock.feed({"toolCall": {"functionCalls": [{"id": "c2", "name": "list_sessions", "args": {}}]}})
+        await settle(30)
+        await asyncio.sleep(0.05)
+        self.assertTrue(any("voice connection failed" in e["message"] for e in self.page.of("error")))
+        self.assertFalse(self.s.active)
+        self.assertEqual(self.gw.sent, [])
+
+
 class ToolFlowTests(SessionBase):
+    async def test_speaking_assistant_delays_continue_until_page_reports_idle(self):
+        vs.PLAYBACK_FALLBACK_SECONDS = 0.3
+        await self.start()
+        self.provider.q.put_nowait(pb.AudioOut(b"\x00\x00"))
+        await settle()
+        self.provider.q.put_nowait(pb.ToolCall("c1", "get_status", {"session": "beta"}))
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(self.provider.results), 1)
+        self.assertEqual(self.provider.idle_calls, 0, "must not continue while audio is playing")
+        await self.s.handle_text({"t": "playback", "idle": True})
+        self.assertEqual(self.provider.idle_calls, 1)
+        await asyncio.sleep(0.4)
+        self.assertEqual(self.provider.idle_calls, 2, "backstop timer fires too (idempotent in the provider)")
+
+    async def test_goaway_announces_reconnecting_then_listening(self):
+        await self.start()
+        self.provider.q.put_nowait(pb.GoAway("30s"))
+        await settle()
+        states = [m["state"] for m in self.page.of("state")]
+        self.assertEqual(states[-2:], ["reconnecting", "listening"])
+
+    async def test_background_tasks_are_kept_and_released(self):
+        await self.start()
+        await self.call("stop_listening", {}, cid="c9")
+        await settle(10)
+        self.assertEqual(self.s._bg, set())
+        self.assertFalse(self.s.active)
+
+
     async def call(self, name, args, cid="c1"):
         self.provider.q.put_nowait(pb.ToolCall(cid, name, args))
         await settle(10)

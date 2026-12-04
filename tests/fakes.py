@@ -9,15 +9,22 @@ from typing import Any
 _EOF = object()
 
 
+class FakeConnectionClosed(Exception):
+    """Stands in for websockets' ConnectionClosed, which is NOT a ConnectionError subclass."""
+
+
 class FakeSocket:
     def __init__(self, incoming: list[Any] | None = None) -> None:
         self.sent: list[Any] = []
         self.closed = False
+        self.fail_send: Exception | None = None  # set to make every later send raise
         self._q: asyncio.Queue[Any] = asyncio.Queue()
         for m in incoming or []:
             self._q.put_nowait(json.dumps(m) if isinstance(m, dict) else m)
 
     async def send(self, data: Any) -> None:
+        if self.fail_send is not None:
+            raise self.fail_send
         self.sent.append(data)
 
     async def close(self) -> None:
