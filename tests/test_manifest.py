@@ -149,3 +149,40 @@ class ProxyMappingTests(unittest.IsolatedAsyncioTestCase):
                 r = await c.get(target, headers=h)
                 self.assertEqual(r.status, 200)
                 self.assertIn((await r.json())["state"], ("ok", "warn"))
+
+
+class IconTests(unittest.TestCase):
+    """Library tile art comes from manifest `iconPath` (extra field), served at /apps/<name>/art/<path>.
+
+    Rules read from the installed 0.15.0rc2: routes_art.py (declared path only, extension allowlist, regular file,
+    <= 8 MiB, no `..`/leading slash), registry_pipeline/store_art.py:262,267; shipped apps use assets/icon.png, 256-512 px PNG.
+    """
+
+    ALLOWED = {".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico"}
+    MAX_BYTES = 8 * 1024 * 1024
+
+    def test_icon_path_is_declared_and_follows_the_serving_rules(self):
+        rel = M.get("iconPath")
+        self.assertIsInstance(rel, str)
+        self.assertTrue(rel and ".." not in rel and not rel.startswith("/"))
+        f = ROOT / rel
+        self.assertIn(f.suffix.lower(), self.ALLOWED)
+        self.assertTrue(f.is_file() and not f.is_symlink())
+        self.assertLessEqual(f.stat().st_size, self.MAX_BYTES)
+
+    def test_icon_is_a_square_png_like_the_shipped_apps(self):
+        import struct
+        data = (ROOT / M["iconPath"]).read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        w, h = struct.unpack(">II", data[16:24])
+        self.assertEqual(w, h)
+        self.assertGreaterEqual(w, 256)
+
+    def test_sidebar_page_icon_is_a_name_the_host_maps(self):
+        # first-load bundle maps these lucide names for pages (AudioLines, Mic among them)
+        for page in M["ui"]["pages"]:
+            self.assertIn(page["icon"], {"AudioLines", "Mic", "Package", "Shield", "Bot", "Search", "Tag", "Users", "Zap", "Star", "Cat"})
+
+    def test_svg_source_has_no_script(self):
+        svg = (ROOT / "assets" / "icon.svg").read_text()
+        self.assertNotRegex(svg.lower(), r"<script|onload=|href=")
