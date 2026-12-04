@@ -115,6 +115,10 @@ function Talk({ api, settings, focusKey }) {
 function Settings({ api, settings, reload }) {
   const [keys, setKeys] = useState({ gemini: '', grok: '' })
   const [err, setErr] = useState('')
+  const [diag, setDiag] = useState(null)
+  const runDiag = async () => {
+    try { setDiag(await api.get(`${apiBase}/diag`)) } catch (e) { setDiag({ error: String(e && e.message || e) }) }
+  }
   const save = async (patch) => {
     try { await api.put(`${apiBase}/settings`, patch); setErr(''); await reload() } catch (e) { setErr(String(e && e.message || e)) }
   }
@@ -150,7 +154,9 @@ function Settings({ api, settings, reload }) {
     h('div', { style: row }, h('label', null, 'Idle auto-off (min) '), num('idleMinutes'), h('label', null, ' Daily cap (min) '), num('dailyCapMinutes')),
     h('div', { style: row }, h('label', null, 'Voice name '),
       h('input', { defaultValue: c.voice, style: { width: 120 }, onBlur: (e) => e.target.value !== c.voice && save({ voice: e.target.value }) })),
-    h('div', { style: { opacity: .7 } }, `Used today: ${settings.minutesToday} min`))
+    h('div', { style: { opacity: .7 } }, `Used today: ${settings.minutesToday} min`),
+    h('div', { style: row }, h('button', { style: btn, onClick: runDiag }, 'Run diagnostics (plan step 1)')),
+    diag && h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12 } }, JSON.stringify(diag, null, 2)))
 }
 
 export default function VoiceModePage() {
