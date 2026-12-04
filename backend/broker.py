@@ -243,7 +243,10 @@ class Broker:
         try:
             result = await getattr(self, f"_t_{name}")(args)
         except GatewayError as exc:
-            result = {"error": "gateway_error", "detail": str(exc)[:200]}
+            # Concrete and diagnosable (HTTP status + gateway code), on the page too, so a failure is not just
+            # "the connection failed" in the model's words.
+            result = {"error": "gateway_error", "status": exc.status, "code": exc.code, "detail": exc.diag()}
+            await self._emit({"t": "error", "message": f"{name}: {exc.diag()}", "status": exc.status, "code": exc.code})
         encoded = json.dumps(result)
         if len(encoded.encode()) > MAX_RESULT_BYTES:
             result = {"error": "result_too_large"}
@@ -423,7 +426,8 @@ class Broker:
         try:
             out = await self._deliver_relay(self.focus_key, text, turn.id)
         except GatewayError as exc:
-            return {"error": "send_failed", "detail": str(exc)[:160]}
+            await self._emit({"t": "error", "message": f"relay: {exc.diag()}", "status": exc.status, "code": exc.code})
+            return {"error": "send_failed", "status": exc.status, "code": exc.code, "detail": exc.diag()}
         turn.relayed = True
         return {"status": "queued" if out["queued"] else "sent", "turnId": turn.id,
                 "say": "Acknowledge in a few words. You will be told when the session finishes."}
@@ -502,7 +506,7 @@ class Broker:
             else:
                 await self._gw.send_chat(p.key, p.text)
         except GatewayError as exc:
-            await self._emit({"t": "error", "message": f"send failed: {str(exc)[:120]}"})
+            await self._emit({"t": "error", "message": f"send failed: {exc.diag()}", "status": exc.status, "code": exc.code})
             return {"ok": False, "error": "gateway_error"}
         await self._emit({"t": "sent", "pendingId": p.id, "title": p.title})
         return {"ok": True}

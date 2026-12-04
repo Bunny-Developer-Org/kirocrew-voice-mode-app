@@ -3,8 +3,7 @@
 The ONLY gateway paths this module can reach (a test greps this file):
 
     POST /api/apps/<name>/token      exchange X-App-Secret for an app token
-    GET  /api/chat/slots             list sessions
-    GET  /api/chat/slots/<key>       read a session
+    GET  /api/chat/slots             list sessions (also the only read of ONE owner session, see get_slot)
     POST /api/chat                   send one turn into a session
 
 There is no approval, approval-mode, question-card, agent or persona call, and
@@ -27,9 +26,33 @@ Transport = Callable[..., Awaitable[tuple[int, Any]]]
 
 
 class GatewayError(Exception):
-    def __init__(self, message: str, status: int = 0) -> None:
+    def __init__(self, message: str, status: int = 0, code: str = "") -> None:
         super().__init__(message)
         self.status = status
+        self.code = code  # the gateway's machine-readable `code` (e.g. slot_not_found), never free text
+
+    def diag(self) -> str:
+        """Short, diagnosable form for the page and the model: class, HTTP status, gateway code."""
+        bits = [str(self)]
+        if self.code and self.code not in str(self):
+            bits.append(f"code={self.code}")
+        return " ".join(bits)[:200]
+
+
+_CODE_RE = __import__("re").compile(r"^[a-z0-9_]{1,64}$")
+SESSION_PREFIX = "dashboard:"
+
+
+def slot_key(session_key: str) -> str:
+    """The dashboard SLOT key for a session key.
+
+    The session-control host hands a chip `session.sessionKey` = `dashboard:<slot key>` (static/dist first-load-0
+    `a0(e){return e?\`dashboard:${e}\`:\`\`}`), while `/api/chat` and the slot list speak slot keys
+    (`chat-172-...`; dashboard/chat_api/chat_send.py `body.get("slot")`, chat_utils_slots._history_key_for adds the
+    prefix). Sending the session key made every call address a slot that does not exist (404 slot_not_found).
+    """
+    key = (session_key or "").strip()
+    return key[len(SESSION_PREFIX):] if key.startswith(SESSION_PREFIX) else key
 
 
 class GatewayPort(Protocol):
@@ -102,6 +125,28 @@ def normalize_slot_detail(data: Any) -> dict[str, Any]:
             "queue_len": len(queue) if isinstance(queue, list) else 0, "last_error": last_error[:300]}
 
 
+def normalize_list_row_detail(raw: dict[str, Any]) -> dict[str, Any]:
+    """Detail view built from one slot-list row (field names: dashboard/slot_projection.py to_dict)."""
+    row = normalize_slot_row(raw) or {"key": "", "title": "", "running": False, "pending_approval": False}
+    count = raw.get("messages")
+    total = count if isinstance(count, int) and not isinstance(count, bool) else (len(count) if isinstance(count, list) else None)
+    queue = raw.get("queue_depth")
+    last = raw.get("last_message")
+    err = ""
+    # shortcut: the list has no error field; a sign-in interruption is the one failure it names. Unverified live.
+    if raw.get("interrupted_by_sign_in"):
+        err = "the session stopped: sign-in needed"
+    return {
+        **row,
+        "pending_approval": bool(raw.get("pending_approval") or raw.get("pending_approval_info")),
+        "last_assistant": last if isinstance(last, str) else "",
+        "total": total,
+        "queue_len": queue if isinstance(queue, int) and not isinstance(queue, bool) else 0,
+        "last_error": err,
+        "activity": raw.get("last_activity_ts"),
+    }
+
+
 class GatewayClient:
     def __init__(self, *, base: str, app_name: str, secret: str, transport: Transport) -> None:
         self._base = base.rstrip("/")
@@ -137,8 +182,11 @@ class GatewayClient:
             if status in (401, 403) and attempt == 0:
                 continue
             if status != 200:
-                # Status only: the body of a refusal may echo request content.
-                raise GatewayError(f"{method} {path.split('?')[0]} -> HTTP {status}", status)
+                # Status and the gateway's `code` token only: the body of a refusal may echo request content.
+                code = data.get("code") if isinstance(data, dict) else ""
+                code = code if isinstance(code, str) and _CODE_RE.match(code) else ""
+                raise GatewayError(f"{method} {path.split('?')[0]} -> HTTP {status}" + (f" {code}" if code else ""),
+                                   status, code)
             return data
         raise GatewayError("unreachable")  # pragma: no cover
 
@@ -149,13 +197,26 @@ class GatewayClient:
         return out
 
     async def get_slot(self, key: str, limit: int = 3) -> dict[str, Any]:
-        data = await self._call("GET", f"/api/chat/slots/{quote(key, safe='')}", params={"limit": limit})
-        detail = normalize_slot_detail(data)
-        detail["key"] = detail["key"] or key
-        return detail
+        """State of ONE owner session, read from the session LIST.
+
+        The per-slot route `GET /api/chat/slots/{slot}` is closed to apps for any slot the app does not own: the
+        ownership checkpoint (dashboard/slot_ownership.py, SLOT_ROUTE_POLICIES / `_route_decision` -> OWNER for
+        every per-slot route except `/approve`; `deny_app_slot_access`: "app cannot access unscoped slots") answers
+        a uniform 404 slot_not_found, whatever `permissions.sessionApproval` says. The list route is open to an app
+        that declares `permissions.events: ["slots:user"]` (dashboard/chat_api/slot_detail.py api_chat_slots ->
+        ws_event_scope.filter_slots_for_app) and its rows carry running, pending_approval, queue_depth, a message
+        count and an 80-char `last_message` preview (dashboard/slot_projection.py to_dict). So reads use the list.
+        """
+        key = slot_key(key)
+        data = await self._call("GET", "/api/chat/slots")
+        rows = data.get("slots") if isinstance(data, dict) else data
+        for raw in rows or []:
+            if isinstance(raw, dict) and raw.get("key") == key:
+                return normalize_list_row_detail(raw)
+        raise GatewayError(f"session {key[-12:]} not in the app's session list", 404, "slot_not_visible")
 
     async def send_chat(self, key: str, text: str) -> dict[str, Any]:
         """POST /api/chat. While the session is busy an app's send is QUEUED (it never steers a running turn;
         only a person's send steers: dashboard/chat_api/chat_send.py:354,1109-1124 and the queue reply at :1276)."""
-        data = await self._call("POST", "/api/chat", json_body={"slot": key, "message": text})
+        data = await self._call("POST", "/api/chat", json_body={"slot": slot_key(key), "message": text})
         return {"queued": bool(isinstance(data, dict) and data.get("queued") is True)}

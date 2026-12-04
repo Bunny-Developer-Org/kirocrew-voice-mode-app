@@ -13,6 +13,7 @@ Provider ``test`` needs no key: it counts uplink bytes and plays a 1 kHz tone
 
 from __future__ import annotations
 
+import array
 import asyncio
 import math
 import re
@@ -23,7 +24,7 @@ from typing import Any, Awaitable, Callable, Protocol
 from .broker import RELAY_INSTRUCTION, SYSTEM_INSTRUCTION, TOOL_DECLARATIONS, Broker, fence
 from .relay import Turns
 from .watcher import Announcement, RelayWatcher
-from .gateway import GatewayPort
+from .gateway import GatewayPort, slot_key
 from .providers.base import (
     AudioOut, Closed, GoAway, Interrupted, Provider, ProviderError, Resumable,
     ToolCall, ToolCancel, Transcript, TurnComplete,
@@ -33,6 +34,9 @@ from .settings import Settings
 TICK_SECONDS = 10.0
 PLAYBACK_FALLBACK_SECONDS = 5.0  # max wait for the page's playback-idle report before response.create
 ANNOUNCE_CLIP = 1200
+HEARING_RMS = 700          # Int16 RMS above which an uplink frame counts as the owner speaking (approximate)
+HEARING_HOLD = 0.8         # seconds of quiet before "hearing" ends
+ERROR_SHOWN_SECONDS = 120  # how long a failure stays on the chip after the conversation ended
 MAX_UPLINK_FRAME = 16000  # bytes; a legitimate 100 ms frame is 3200
 
 
@@ -84,6 +88,12 @@ class VoiceSession:
         self._watch: asyncio.Task[None] | None = None
         self._calls: dict[str, asyncio.Task[None]] = {}
         self._watch_sleep = watch_sleep
+        self.focus = ""
+        self.chip_state = "idle"       # idle | connecting | listening | hearing | speaking | working | confirm | error
+        self.last_error = ""
+        self.last_error_at = -1e9
+        self.last_line = ""
+        self._heard_at = -1e9
         self._relay_sleep = relay_sleep
         self._turns: Turns | None = None
         self._watcher: RelayWatcher | None = None
@@ -105,7 +115,50 @@ class VoiceSession:
         task.add_done_callback(self._bg.discard)
 
     async def _err(self, message: str) -> None:
+        self._note_error(message)
         await self._page.send_json({"t": "error", "message": message})
+
+    def _note_error(self, message: str) -> None:
+        self.last_error, self.last_error_at = message[:160], self._clock()
+
+    def _derive_state(self) -> str:
+        if self._mode == "" and self.provider is None:
+            return "error" if self._clock() - self.last_error_at < ERROR_SHOWN_SECONDS else "idle"
+        if self._mode == "starting":
+            return "connecting"
+        if self.broker is not None and self.broker.pending is not None:
+            return "confirm"
+        if self._speaking:
+            return "speaking"
+        if self._clock() - self._heard_at < HEARING_HOLD:
+            return "hearing"
+        if self._watcher is not None and self._watcher.active:
+            return "working"
+        return "listening"
+
+    async def refresh_chip(self) -> None:
+        """Tell the page when the chip state changed, so it can make the host re-read the status route."""
+        new = self._derive_state()
+        if new != self.chip_state:
+            self.chip_state = new
+            await self._page.send_json({"t": "chip", "state": new})
+
+    def chip_status(self) -> dict[str, str]:
+        """Status-route view for the session-control chip (host reads state ok|warn|none, tooltip, detail)."""
+        st = self._derive_state()
+        detail = {"connecting": "connecting", "listening": "listening", "hearing": "\u25cf hearing you",
+                  "speaking": "speaking", "working": "agent working", "confirm": "confirm in Voice panel",
+                  "error": "error", "idle": ""}[st]
+        host = {"connecting": "warn", "confirm": "warn", "error": "warn", "idle": "none"}.get(st, "ok")
+        if st == "error":
+            tip = f"Voice failed: {self.last_error}. Click Talk to try again."
+        elif st == "idle":
+            tip = "Talk: click to start a voice conversation with this session."
+        else:
+            tip = f"Voice {detail}. Click Talk to stop." + (f" Last: {self.last_line}" if self.last_line else "")
+        if st == "error" and self.last_error:
+            detail = ("error: " + self.last_error)[:40]
+        return {"state": host, "detail": detail, "tooltip": tip[:200], "voice": st}
 
     @property
     def active(self) -> bool:
@@ -128,6 +181,7 @@ class VoiceSession:
             self._ptt = msg.get("down") is True
         elif t == "playback" and msg.get("idle") is True:
             self._speaking = False
+            await self.refresh_chip()
             if self.provider:
                 await self.provider.playback_idle()
         elif t == "tone" and self._mode == "test":
@@ -140,13 +194,23 @@ class VoiceSession:
             return
         self._bytes_up += len(pcm)
         self._frames_up += 1
+        samples = array.array("h", pcm[: len(pcm) - len(pcm) % 2])
+        if samples:
+            step = 4  # every 4th sample is plenty for a level
+            sub = samples[::step]
+            rms = math.sqrt(sum(x * x for x in sub) / len(sub))
+            if rms > HEARING_RMS:
+                self._heard_at = self._clock()
+        await self.refresh_chip()
         if self._mode == "test":
             if self._frames_up % 10 == 0:
                 await self._page.send_json({"t": "echo", "bytes": self._bytes_up, "frames": self._frames_up})
             return
         if self._half_duplex and self._speaking and not self._ptt:
             return  # speakers fallback: mute uplink while the assistant is audible
-        assert self.provider is not None
+        if self.provider is None:
+            return  # still connecting
+
         try:
             await self.provider.send_audio(pcm)
         except Exception as exc:
@@ -170,6 +234,8 @@ class VoiceSession:
         focus = msg.get("sessionKey") if isinstance(msg.get("sessionKey"), str) else ""
         if focus and not _SESSION_KEY_RE.match(focus):
             return await self._err("invalid session key")
+        focus = slot_key(focus)  # the chip gets `dashboard:<slot>`; every gateway route takes the slot key
+        self.focus = focus
         if name == "test":
             self._mode = "test"
             self._reset_counters()
@@ -200,18 +266,28 @@ class VoiceSession:
             tools=TOOL_DECLARATIONS,
             language=cfg["language"], voice=cfg["voice"],
         )
+        self._mode = "starting"
+        await self.refresh_chip()
         try:
             await provider.connect()
         except Exception as exc:  # the message never includes headers or the key
             await provider.close()
             self.broker = None
-            return await self._err(f"could not connect to {name}: {type(exc).__name__}")
+            self._mode = ""
+            await self._err(f"could not connect to {name}: {type(exc).__name__}")
+            return await self.refresh_chip()
+        if self._mode != "starting":  # the owner clicked stop while we were connecting
+            await provider.close()
+            self.broker = None
+            return await self.refresh_chip()
         self.provider, self._mode = provider, name
         self._failing = False
         self._reset_counters()
         self._pump = asyncio.create_task(self._pump_events(provider))
         self._watch = asyncio.create_task(self._watchdog())
         await self._page.send_json({"t": "state", "state": "listening", "provider": name})
+        self.last_error, self.last_error_at = "", -1e9
+        await self.refresh_chip()
 
     def _reset_counters(self) -> None:
         now = self._clock()
@@ -241,7 +317,10 @@ class VoiceSession:
         if self.broker:
             self.broker.close()
         self.broker = None
+        if reason in ("provider_closed", "daily_cap"):
+            self._note_error(self.last_error or reason.replace("_", " "))
         await self._page.send_json({"t": "closed", "reason": reason})
+        await self.refresh_chip()
 
     async def close(self) -> None:
         await self.stop("page_closed")
@@ -257,7 +336,7 @@ class VoiceSession:
     # -- usage / idle ------------------------------------------------------------------
     def _flush_usage(self) -> None:
         now = self._clock()
-        if self._mode and self._mode != "test" and now > self._counted_until:
+        if self._mode not in ("", "test", "starting") and now > self._counted_until:
             self._settings.add_usage(now - self._counted_until)
         self._counted_until = now
 
@@ -287,13 +366,16 @@ class VoiceSession:
                     self._speaking = True
                     self._last_activity = self._clock()
                     await self._page.send_bytes(ev.pcm)
+                    await self.refresh_chip()
                 elif isinstance(ev, Transcript):
                     self._last_activity = self._clock()
+                    self.last_line = (("You: " if ev.role == "user" else "Voice: ") + ev.text.strip())[-120:]
                     if ev.role == "user" and self._turns is not None:
                         self._turns.on_user_text(ev.text, cumulative=ev.cumulative, final=ev.final)
                     await self._page.send_json({"t": "transcript", "role": ev.role, "text": ev.text, "final": ev.final, "cumulative": ev.cumulative})
                 elif isinstance(ev, Interrupted):
                     self._speaking = False
+                    await self.refresh_chip()
                     if self._turns is not None:
                         self._turns.seal()  # the owner started speaking again: later chunks are a new utterance
                     await self._page.send_json({"t": "interrupted"})
@@ -329,6 +411,7 @@ class VoiceSession:
     async def _on_relayed(self, text: str, queued: bool, baseline: int | None, turn_id: int) -> None:
         if self._watcher is not None and self.broker is not None:
             self._watcher.note_relay(self.broker.focus_key, baseline)
+            await self.refresh_chip()
 
     async def _announce(self, ann: Announcement) -> None:
         provider = self.provider
@@ -344,13 +427,20 @@ class VoiceSession:
         else:
             body = ("[SESSION EVENT] Something went wrong with the session. In one short sentence, tell the owner. Detail (data): "
                     + fence(ann.text or "unknown", 300))
+        if ann.kind == "error":
+            self._note_error(f"session: {ann.text or 'error'}")
         await self._page.send_json({"t": "announce", "kind": ann.kind})
+        self._spawn(self._refresh_soon())
         try:
             await provider.send_event(body)
             if not self._speaking:
                 await provider.playback_idle()  # Grok: response.create may go now; Gemini: no-op
         except Exception as exc:
             await self._fail_provider(type(exc).__name__)
+
+    async def _refresh_soon(self) -> None:
+        await asyncio.sleep(0)  # the watcher task ends right after announcing; re-derive once it has
+        await self.refresh_chip()
 
     async def _run_tool(self, provider: Provider, call: ToolCall) -> None:
         assert self.broker is not None

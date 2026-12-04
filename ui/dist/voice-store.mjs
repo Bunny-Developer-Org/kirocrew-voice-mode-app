@@ -13,6 +13,8 @@ let client = null
 let navTimer = null
 let startPath = ''
 let settingsCache = null
+let queryClient = null
+const CHIP_QUERY = ['session-control-status'] // the host's query key prefix for chip status (first-load-0 `i0`)
 
 export function getState() { return state }
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) }
@@ -39,6 +41,7 @@ export function reduce(s, e) {
     case 'pending_cleared': return { ...s, pending: s.pending && s.pending.pendingId === e.pendingId ? null : s.pending }
     case 'relayed': return { ...s, lines: [...s.lines.slice(-30), { role: 'sent', text: e.text, queued: !!e.queued, done: true }] }
     case 'sent': return { ...s, pending: null, notice: `Sent to "${e.title}"` }
+    case 'chip': return { ...s, chip: e.state }
     case 'meter': return { ...s, meter: e }
     case 'echo': return { ...s, echo: e }
     case 'tool': return { ...s, tool: e.status === 'start' ? e.name : '' }
@@ -48,8 +51,25 @@ export function reduce(s, e) {
   }
 }
 
+export function setQueryClient(qc) { if (qc && typeof qc.invalidateQueries === 'function') queryClient = qc }
+
+// Ask the host to re-read the chip status (colour + detail). Throttled so a level change cannot flood the route.
+let chipTimer = null
+let chipLast = 0
+export function refreshChip() {
+  if (!queryClient) return
+  const wait = Math.max(0, 250 - (Date.now() - chipLast))
+  if (chipTimer) return
+  chipTimer = setTimeout(() => {
+    chipTimer = null
+    chipLast = Date.now()
+    try { queryClient.invalidateQueries({ queryKey: CHIP_QUERY }) } catch (_) { /* never break audio */ }
+  }, wait)
+}
+
 function onEvent(e) {
   set(reduce(state, e))
+  if (e.t === 'chip' || e.t === 'closed' || e.t === 'socket_closed' || e.t === 'error' || e.t === 'state') refreshChip()
   if (e.t === 'closed' || e.t === 'socket_closed') cleanup()
 }
 
@@ -88,6 +108,27 @@ export function stop(reason = 'stopped') {
   if (client) client.stop()
   cleanup()
   set({ status: 'idle', starting: false, pending: null, stopReason: reason })
+  refreshChip()
+}
+
+// Chip click: start in place for this session with the provider from settings; no key -> Voice settings.
+export async function startFromChip({ api, sessionKey, navigate, notify }) {
+  let s
+  try { s = await loadSettings(api, true) } catch (err) {
+    const msg = 'Voice backend not reachable: ' + String(err && err.message ? err.message : err)
+    set({ error: msg }); if (notify) notify(msg, { type: 'error' }); return
+  }
+  const provider = s.config.provider
+  if (!(s.keys[provider] && s.keys[provider].set)) {
+    if (notify) notify(`Voice: no API key set for ${provider}. Opening the Voice settings.`, { type: 'info' })
+    if (navigate) navigate('/apps/voice-mode?tab=settings')
+    return
+  }
+  clearError()
+  refreshChip()
+  await start({ api, provider, sessionKey, audio: { deviceId: localStorage.getItem('voice-mode.micDeviceId') || '', echoCancellation: true } })
+  if (state.error && notify) notify('Voice: ' + state.error, { type: 'error' })
+  refreshChip()
 }
 
 // A surface bound to session B asks for the store while it is attached to session A: end A first.

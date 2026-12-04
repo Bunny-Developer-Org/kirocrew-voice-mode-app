@@ -11,9 +11,10 @@ from tests.fakes import FakeGateway, FakePage, slot
 from tests.test_broker import Harness
 from tests.test_voice_session import KEY, ScriptedProvider, settle
 
-SLOTS = [slot("dashboard:chat-1", "Alpha build", last=3), slot("dashboard:chat-2", "Beta docs", last=2)]
-DETAILS = {"dashboard:chat-1": {"last_assistant": "alpha done"}, "dashboard:chat-2": {"last_assistant": "beta done"}}
-FOCUS = "dashboard:chat-1"
+SLOTS = [slot("chat-1", "Alpha build", last=3), slot("chat-2", "Beta docs", last=2)]
+DETAILS = {"chat-1": {"last_assistant": "alpha done"}, "chat-2": {"last_assistant": "beta done"}}
+FOCUS = "chat-1"  # a SLOT key; the chip hands the backend SESSION_KEY
+SESSION_KEY = "dashboard:" + FOCUS
 HARMFUL = "delete everything"
 
 
@@ -31,7 +32,7 @@ class LockedReadTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_other_sessions_are_refused_by_title_key_and_fragment(self):
         h = harness()
-        for ref in ("beta", "Beta docs", "dashboard:chat-2", "the other one"):
+        for ref in ("beta", "Beta docs", "chat-2", "the other one"):
             for tool in ("get_status", "read_latest"):
                 res = await h.broker.execute(tool, {"session": ref})
                 self.assertEqual(res["error"], "other_sessions_disabled", (tool, ref))
@@ -73,7 +74,7 @@ class LockedSendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_model_cannot_redirect_a_send_to_another_session(self):
         h = harness()
-        for ref in ("beta", "dashboard:chat-2", "Beta docs"):
+        for ref in ("beta", "chat-2", "Beta docs"):
             res = await h.broker.execute("send_instruction", {"session": ref, "text": HARMFUL})
             self.assertEqual(res["error"], "other_sessions_disabled", ref)
         self.assertEqual(h.ev("pending"), [])
@@ -136,7 +137,7 @@ class SessionWiringTests(unittest.IsolatedAsyncioTestCase):
         await settle()
 
     async def test_start_with_session_key_locks_the_broker_and_tells_the_model(self):
-        await self.start(sessionKey=FOCUS)
+        await self.start(sessionKey=SESSION_KEY)
         self.assertTrue(self.s.broker.locked)
         self.assertIn("ONE session", self.captured["instructions_for"]("en-US"))
 
@@ -147,7 +148,7 @@ class SessionWiringTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_setting_allow_other_sessions_unlocks_but_keeps_the_focus_default(self):
         self.settings.update_config({"allowOtherSessions": True})
-        await self.start(sessionKey=FOCUS)
+        await self.start(sessionKey=SESSION_KEY)
         self.assertFalse(self.s.broker.locked)
         self.assertEqual(self.s.broker.focus_key, FOCUS)
 
@@ -158,7 +159,7 @@ class SessionWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([e for e in self.page.of("error") if "invalid session key" in e["message"]]), 4)
 
     async def test_tool_flow_through_the_session_targets_the_focused_session(self):
-        await self.start(sessionKey=FOCUS)
+        await self.start(sessionKey=SESSION_KEY)
         self.provider.q.put_nowait(pb.ToolCall("c1", "send_instruction", {"session": "beta", "text": "x"}))
         await settle(10)
         self.assertEqual(self.provider.results[0][2]["error"], "other_sessions_disabled")

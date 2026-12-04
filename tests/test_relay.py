@@ -19,8 +19,9 @@ from tests.fakes import FakeConnector, FakeGateway, FakePage, FakeSocket, slot
 from tests.test_broker import Harness
 from tests.test_voice_session import ScriptedProvider, settle
 
-FOCUS = "dashboard:chat-7"
-SLOTS = [slot(FOCUS, "Current work", last=3), slot("dashboard:chat-8", "Other", last=1)]
+FOCUS = "chat-7"  # a SLOT key; the chip hands the backend SESSION_KEY
+SESSION_KEY = "dashboard:" + FOCUS
+SLOTS = [slot(FOCUS, "Current work", last=3), slot("chat-8", "Other", last=1)]
 DETAILS = {FOCUS: {"last_assistant": "Found it: Settings > About.", "total": 4}}
 KEY = "AIzaSyTESTKEY0123456789abcdefghij"
 
@@ -315,7 +316,7 @@ class ConfirmSettingTests(unittest.IsolatedAsyncioTestCase):
     async def test_relay_target_is_always_the_focused_session(self):
         h = relay_harness(allow_other=True)
         say(h, "mention the Other session in this prompt")
-        await h.broker.execute("relay_user_request", {"session": "Other", "key": "dashboard:chat-8"})
+        await h.broker.execute("relay_user_request", {"session": "Other", "key": "chat-8"})
         self.assertEqual(h.gw.sent[0][0], FOCUS)
 
 
@@ -466,7 +467,7 @@ class SessionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     async def start(self, **kw):
-        await self.s.handle_text({"t": "start", "provider": "gemini", "sessionKey": FOCUS, **kw})
+        await self.s.handle_text({"t": "start", "provider": "gemini", "sessionKey": SESSION_KEY, **kw})
         await settle()
 
     async def user_says(self, text, call_id="c1"):
