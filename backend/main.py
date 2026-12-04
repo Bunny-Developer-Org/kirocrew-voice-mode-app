@@ -1,0 +1,293 @@
+"""Voice Mode backend: aiohttp, own process, loopback only.
+
+Routes
+  GET  /health                       unauthenticated (the gateway's own probe), no secrets
+  GET  /api/diag                     signed; plan step 1 probes (imports, TLS reach, token exchange)
+  POST /api/ws-ticket                signed + owner-session; mints a single-use WS ticket
+  GET  /api/settings                 signed + owner-session
+  PUT  /api/settings                 signed + owner-session; non-secret config patch
+  PUT  /api/settings/keys            signed + owner-session; write-only keys
+  DELETE /api/settings/keys/{p}      signed + owner-session
+  GET  /api/status                   signed; session-control chip state
+  GET  /ws                           loopback WebSocket: Origin + ticket (no proxy signature possible)
+
+Run by the gateway: ``python backend/main.py`` with env PORT, KIROCREW_PROXY_SECRET,
+KIROCREW_GATEWAY_ORIGIN, KIROCREW_HOME (names confirmed in apps/backend.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import ssl
+import sys
+from typing import Any
+
+if __package__ in (None, ""):  # started as ``python backend/main.py``
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from aiohttp import WSMsgType, web
+
+from backend import auth
+from backend.gateway import GatewayClient
+from backend.providers.base import Provider, websockets_connector
+from backend.providers.gemini import GeminiProvider
+from backend.providers.grok import GrokProvider
+from backend.settings import APP_NAME, Settings, SettingsError
+from backend.voice_session import VoiceSession
+
+log = logging.getLogger("voice-mode")
+
+CTX_KEY: "web.AppKey[Ctx]" = web.AppKey("ctx", object)
+MAX_BODY = 64 * 1024
+WS_MAX_MSG = 64 * 1024
+VENDOR_HOSTS = ("generativelanguage.googleapis.com", "api.x.ai")
+
+
+def build_provider(name: str, *, api_key: str, instructions_for: Any, tools: list[dict[str, Any]],
+                   language: str, voice: str) -> Provider:
+    cls = GeminiProvider if name == "gemini" else GrokProvider
+    return cls(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,
+               tools=tools, language=language, voice=voice)
+
+
+async def aiohttp_transport(method: str, url: str, *, headers: dict[str, str] | None = None,
+                            params: dict[str, Any] | None = None, json: Any = None) -> tuple[int, Any]:
+    import aiohttp
+
+    timeout = aiohttp.ClientTimeout(total=20)
+    async with aiohttp.ClientSession(timeout=timeout) as s:
+        async with s.request(method, url, headers=headers, params=params, json=json) as r:
+            try:
+                data = await r.json(content_type=None)
+            except Exception:
+                data = None
+            return r.status, data
+
+
+class Ctx:
+    def __init__(self, *, settings: Settings | None = None, secret: str | None = None,
+                 gateway_origin: str | None = None, port: int | None = None,
+                 provider_factory: Any = build_provider, transport: Any = aiohttp_transport) -> None:
+        self.settings = settings or Settings()
+        self.secret = os.environ.get("KIROCREW_PROXY_SECRET", "") if secret is None else secret
+        self.gateway_origin = os.environ.get("KIROCREW_GATEWAY_ORIGIN", "") if gateway_origin is None else gateway_origin
+        self.port = int(os.environ.get("PORT", "0")) if port is None else port
+        self.provider_factory = provider_factory
+        self.transport = transport
+        self.tickets = auth.TicketStore()
+        self.v2_cache = auth.ReplayCache()
+        self.principal_cache = auth.ReplayCache()
+        self.gateway = GatewayClient(base=self.gateway_origin or "http://127.0.0.1:0", app_name=APP_NAME,
+                                     secret=self.secret, transport=transport)
+
+
+def _json(data: Any, status: int = 200) -> web.Response:
+    return web.json_response(data, status=status)
+
+
+def _deny(status: int, code: str) -> web.HTTPException:
+    cls = {401: web.HTTPUnauthorized, 403: web.HTTPForbidden, 400: web.HTTPBadRequest}[status]
+    return cls(text=json.dumps({"code": code}), content_type="application/json")
+
+
+async def guard(request: web.Request, ctx: Ctx, *, owner: bool) -> tuple[bytes, auth.Claim | None]:
+    """Verify the gateway proxy signature (and the owner principal when ``owner``)."""
+    body = await request.read()
+    target = request.raw_path
+    ok = auth.verify_v2(
+        request.headers.get("X-KiroCrew-Proxy-V2", ""), request.headers.get("X-KiroCrew-Proxy-Nonce", ""),
+        method=request.method, target=target, body=body, cache=ctx.v2_cache, secret=ctx.secret)
+    if not ok:
+        raise _deny(401, "proxy_signature_invalid")
+    claim = None
+    if owner:
+        claim = auth.verify_principal(
+            request.headers.get("X-KiroCrew-Principal", ""), method=request.method, target=target,
+            body=body, cache=ctx.principal_cache, secret=ctx.secret)
+        if claim is None or claim.kind != auth.PRINCIPAL_OWNER_SESSION:
+            raise _deny(403, "owner_session_required")
+    return body, claim
+
+
+def _body_json(body: bytes) -> dict[str, Any]:
+    try:
+        data = json.loads(body or b"{}")
+    except ValueError:
+        raise _deny(400, "invalid_json") from None
+    if not isinstance(data, dict):
+        raise _deny(400, "invalid_json")
+    return data
+
+
+# -- routes ----------------------------------------------------------------------------
+async def health(request: web.Request) -> web.Response:
+    return _json({"status": "ok", "app": APP_NAME})
+
+
+async def _tls_probe(host: str) -> dict[str, Any]:
+    try:
+        _r, w = await asyncio.wait_for(asyncio.open_connection(host, 443, ssl=ssl.create_default_context()), 8)
+        w.close()
+        return {"host": host, "ok": True}
+    except Exception as exc:
+        return {"host": host, "ok": False, "error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+
+
+async def diag(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=False)
+    imports = {}
+    for mod in ("aiohttp", "websockets", "kiro_crew"):
+        try:
+            __import__(mod)
+            imports[mod] = True
+        except Exception:
+            imports[mod] = False
+    env_names = ["PORT", "KIROCREW_APP_NAME", "KIROCREW_HOME", "KIROCREW_GATEWAY_ORIGIN",
+                 "KIROCREW_GATEWAY_ORIGIN_PROOF", "KIROCREW_PROXY_SECRET"]
+    token: dict[str, Any]
+    try:
+        await ctx.gateway._ensure_token(force=True)
+        token = {"ok": True}
+    except Exception as exc:
+        token = {"ok": False, "error": str(exc)[:160]}
+    tls = await asyncio.gather(*(_tls_probe(h) for h in VENDOR_HOSTS))
+    return _json({"port": ctx.port, "envPresent": {n: bool(os.environ.get(n)) for n in env_names},
+                  "imports": imports, "tls": tls, "tokenExchange": token,
+                  "keysFileMode": oct(ctx.settings.keys_file_mode() or 0)})
+
+
+async def ws_ticket(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=True)
+    ticket = ctx.tickets.mint()
+    if ticket is None:
+        return _json({"code": "too_many_tickets"}, 429)
+    return _json({"port": ctx.port, "ticket": ticket})
+
+
+def _settings_view(ctx: Ctx) -> dict[str, Any]:
+    return {"config": ctx.settings.get_config(), "keys": ctx.settings.public_view(),
+            "minutesToday": round(ctx.settings.minutes_today(), 2)}
+
+
+async def get_settings(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=True)
+    return _json(_settings_view(ctx))
+
+
+async def put_settings(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    body, _ = await guard(request, ctx, owner=True)
+    try:
+        ctx.settings.update_config(_body_json(body))
+    except SettingsError as exc:
+        return _json({"code": "invalid_setting", "error": str(exc)}, 400)
+    return _json(_settings_view(ctx))
+
+
+async def put_key(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    body, _ = await guard(request, ctx, owner=True)
+    data = _body_json(body)
+    try:
+        ctx.settings.set_key(str(data.get("provider", "")), data.get("key"))
+    except SettingsError as exc:
+        return _json({"code": "invalid_key", "error": str(exc)}, 400)
+    return _json(_settings_view(ctx))  # public view only: {set, last4}
+
+
+async def delete_key(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=True)
+    try:
+        ctx.settings.delete_key(request.match_info["provider"])
+    except SettingsError as exc:
+        return _json({"code": "invalid_provider", "error": str(exc)}, 400)
+    return _json(_settings_view(ctx))
+
+
+async def status(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=False)
+    cfg = ctx.settings.get_config()
+    has_key = ctx.settings.public_view().get(cfg["provider"], {}).get("set", False)
+    return _json({"state": "ok" if has_key else "warn",
+                  "tooltip": "Voice ready" if has_key else "Voice: no API key set"})
+
+
+class _WsPage:
+    def __init__(self, ws: web.WebSocketResponse) -> None:
+        self._ws = ws
+
+    async def send_json(self, obj: dict[str, Any]) -> None:
+        if not self._ws.closed:
+            await self._ws.send_str(json.dumps(obj))
+
+    async def send_bytes(self, data: bytes) -> None:
+        if not self._ws.closed:
+            await self._ws.send_bytes(data)
+
+
+async def ws_endpoint(request: web.Request) -> web.StreamResponse:
+    ctx: Ctx = request.app[CTX_KEY]
+    if not auth.allowed_ws_origin(request.headers.get("Origin"), ctx.gateway_origin):
+        raise _deny(403, "origin_not_allowed")
+    ticket = auth.ticket_from_subprotocols(request.headers.get("Sec-WebSocket-Protocol"))
+    if not ctx.tickets.consume(ticket):
+        raise _deny(403, "ticket_invalid")
+    ws = web.WebSocketResponse(protocols=("vm.v1",), max_msg_size=WS_MAX_MSG, heartbeat=20)
+    await ws.prepare(request)
+    session = VoiceSession(page=_WsPage(ws), settings=ctx.settings, gateway=ctx.gateway,
+                           provider_factory=ctx.provider_factory)
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.BINARY:
+                await session.handle_audio(msg.data)
+            elif msg.type == WSMsgType.TEXT:
+                try:
+                    obj = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict):
+                    await session.handle_text(obj)
+            elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
+                break
+    finally:
+        await session.close()
+    return ws
+
+
+def make_app(ctx: Ctx | None = None) -> web.Application:
+    app = web.Application(client_max_size=MAX_BODY)
+    app[CTX_KEY] = ctx or Ctx()
+    app.add_routes([
+        web.get("/health", health),
+        web.get("/api/diag", diag),
+        web.post("/api/ws-ticket", ws_ticket),
+        web.get("/api/settings", get_settings),
+        web.put("/api/settings", put_settings),
+        web.put("/api/settings/keys", put_key),
+        web.delete("/api/settings/keys/{provider}", delete_key),
+        web.get("/api/status", status),
+        web.get("/ws", ws_endpoint),
+    ])
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    ctx = Ctx()
+    if not ctx.port or not ctx.secret:
+        log.error("PORT or KIROCREW_PROXY_SECRET missing; refusing to start")
+        sys.exit(2)
+    # Loopback only; access log off (no request line is worth logging here).
+    web.run_app(make_app(ctx), host="127.0.0.1", port=ctx.port, access_log=None, print=None)
+
+
+if __name__ == "__main__":
+    main()
