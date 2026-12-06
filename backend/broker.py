@@ -261,8 +261,8 @@ class Broker:
         return [{**r, "title": _clean_title(r["title"])} for r in rows]
 
     # -- resolution --------------------------------------------------------------
-    async def _focus(self) -> dict[str, Any]:
-        if self._focus_row is None:
+    async def _focus(self, refresh: bool = False) -> dict[str, Any]:
+        if refresh or self._focus_row is None:
             detail = await self._gw.get_slot(self.focus_key, 1)
             self._focus_row = {
                 "key": self.focus_key, "title": _clean_title(detail.get("title") or self.focus_key),
@@ -357,6 +357,9 @@ class Broker:
         if err:
             return err
         assert slot is not None
+        if self.locked:
+            # The confirm card's approval warning must describe the session now, not the first read.
+            slot = await self._focus(refresh=True)
         text = _strip_invisible(text).strip()
         if not text:
             return {"error": "text_required"}
@@ -444,7 +447,7 @@ class Broker:
             reason = validate_relay_text(text)
             if reason:
                 return await self._relay_failed(turn, f"nothing was sent ({reason})", retry=False)
-            row = await self._focus()
+            row = await self._focus(refresh=True)
             if self.confirm_relay:
                 if self._pending is not None and self._clock() - self._pending.created <= PENDING_TTL:
                     return await self._relay_failed(turn, "another confirmation is still open", retry=True)
@@ -524,7 +527,10 @@ class Broker:
         p = self._pending
         if p is None or not isinstance(pending_id, str) or not isinstance(nonce, str):
             return {"ok": False, "error": "no_pending"}
-        if pending_id != p.id or not hmac.compare_digest(nonce.encode(), p.nonce.encode()):
+        # surrogatepass: a malformed page frame must not raise UnicodeEncodeError and drop the socket.
+        if pending_id != p.id or not hmac.compare_digest(
+            nonce.encode("utf-8", "surrogatepass"), p.nonce.encode("utf-8", "surrogatepass"
+        )):
             return {"ok": False, "error": "bad_nonce"}
         now = self._clock()
         if now - p.created > PENDING_TTL:
