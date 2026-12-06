@@ -1,26 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 580" width="820" height="580" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 528" width="820" height="528" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
 <title id="t">Illustration: Voice Settings page layout</title><desc id="d">Sketch of the Settings sections</desc>
-<rect x="0" y="0" width="820" height="580" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker></defs>
-<text x="24" y="32" font-size="15" fill="#24292f" font-weight="bold" text-anchor="start">Illustration: Settings page layout (sketch, no real keys or usage numbers)</text>
-<rect x="24" y="52" width="772" height="88" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-<text x="40" y="74" font-size="13" fill="#24292f" font-weight="bold" text-anchor="start">Provider and keys</text>
-<text x="40" y="96" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start">Default provider · Gemini API key (Save key / Show / Remove) · Gemini key tier (Free/Paid) · Grok key</text>
-<rect x="24" y="148" width="772" height="62" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-<text x="40" y="170" font-size="13" fill="#24292f" font-weight="bold" text-anchor="start">Languages</text>
-<text x="40" y="192" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start">Default language · Other languages I speak · Follow the language I speak</text>
-<rect x="24" y="218" width="772" height="62" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-<text x="40" y="240" font-size="13" fill="#24292f" font-weight="bold" text-anchor="start">Audio</text>
-<text x="40" y="262" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start">Audio output (Headset / Speakers) · Voice name</text>
-<rect x="24" y="288" width="772" height="62" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-<text x="40" y="310" font-size="13" fill="#24292f" font-weight="bold" text-anchor="start">Behavior</text>
-<text x="40" y="332" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start">Confirm before sending · Allow other sessions · Idle auto-off (min) · Daily cap (min)</text>
-<rect x="24" y="358" width="772" height="48" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-<text x="40" y="380" font-size="13" fill="#24292f" font-weight="bold" text-anchor="start">Diagnostics</text>
-<text x="40" y="402" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start">Run diagnostics button</text>
-<rect x="24" y="414" width="772" height="88" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-<text x="40" y="436" font-size="13" fill="#24292f" font-weight="bold" text-anchor="start">Usage per model (estimate)</text>
-<text x="40" y="458" font-size="11" fill="#57606a" font-weight="normal" text-anchor="start">Table: Model | Today | This month | Total · price source links</text>
-<rect x="24" y="510" width="772" height="40" rx="8" fill="#fff8c5" stroke="#bf8700"/>
-<text x="40" y="535" font-size="11" fill="#9a6700" font-weight="normal" text-anchor="start">Free-tier warning banner appears when the Gemini key tier is declared Free.</text>
+<style>.bg{fill:#f6f8fa;stroke:#8c959f}.c{fill:#ffffff;stroke:#8c959f}.t{fill:#24292f}.s{fill:#57606a}@media (prefers-color-scheme:dark){.bg{fill:#161b22;stroke:#6e7681}.c{fill:#0d1117;stroke:#6e7681}.t{fill:#e6edf3}.s{fill:#9da7b3}}</style>
+<rect x="0" y="0" width="820" height="528" rx="12" class="bg"/>
+<text x="24" y="32" font-size="15" font-weight="bold" class="t">Illustration: Settings page layout (sketch, no real keys or usage numbers)</text>
+<rect x="24" y="52" width="772" height="70" rx="8" class="c"/>
+<text x="40" y="74" font-size="13" font-weight="bold" class="t">Provider and keys</text>
+<text x="40" y="94" font-size="11" class="s">Default provider (Gemini 4 Live / Grok Voice 3.0) · Gemini API key (Save key / Show / Remove)</text>
+<text x="40" y="112" font-size="11" class="s">Gemini key tier (Free / Paid) · xAI API key · Free-tier warning when tier is Free</text>
+<rect x="24" y="130" width="772" height="88" rx="8" class="c"/>
+<text x="40" y="152" font-size="13" font-weight="bold" class="t">Languages (names of the selected provider's list, no codes)</text>
+<text x="40" y="172" font-size="11" class="s">Default language: single select, e.g. "English (United States)"</text>
+<text x="40" y="190" font-size="11" class="s">Other languages I speak: filter box, checkbox list, removable chips (max 3)</text>
+<text x="40" y="208" font-size="11" class="s">Follow the language I speak</text>
+<rect x="24" y="226" width="772" height="106" rx="8" class="c"/>
+<text x="40" y="248" font-size="13" font-weight="bold" class="t">Audio</text>
+<text x="40" y="268" font-size="11" class="s">Speaker / output: System default + real output devices · Show device names button</text>
+<text x="40" y="286" font-size="11" class="s">Echo handling: Headset (full duplex) / Speakers (echo guard)</text>
+<text x="40" y="304" font-size="11" class="s">Voice: Provider default + the selected provider's own voice list</text>
+<text x="40" y="322" font-size="11" class="s">Sound cues (checkbox) · Spoken greeting (checkbox)</text>
+<rect x="24" y="340" width="772" height="52" rx="8" class="c"/>
+<text x="40" y="362" font-size="13" font-weight="bold" class="t">Behavior</text>
+<text x="40" y="382" font-size="11" class="s">Confirm before sending · Allow other sessions · Idle auto-off (min) · Daily cap (min)</text>
+<rect x="24" y="400" width="772" height="52" rx="8" class="c"/>
+<text x="40" y="422" font-size="13" font-weight="bold" class="t">Usage per model (estimate)</text>
+<text x="40" y="442" font-size="11" class="s">Table: Model | Today | This month | Total · price and vendor usage links</text>
+<rect x="24" y="460" width="772" height="52" rx="8" class="c"/>
+<text x="40" y="482" font-size="13" font-weight="bold" class="t">Diagnostics</text>
+<text x="40" y="502" font-size="11" class="s">Run diagnostics button</text>
 </svg>

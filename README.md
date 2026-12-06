@@ -2,13 +2,17 @@
 
 A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live or Grok Voice). Your words are relayed to the current session as the prompt, and the voice model speaks short summaries of what the session does.
 
-> **Status: spike.** Version 0.0.1. See [Status](#status) for what has been verified live and what has not.
+> **Status: spike.** Version 0.1.1. See [Status](#status) for what has been verified live and what has not.
 
 ## How it looks
 
-![Talk chip in a KiroCrew session, with chip states](docs/images/session-talk-chip.svg)
+The Talk button in a KiroCrew session window, in three states:
 
-*Illustration: The Talk chip in the session composer bar, the Voice panel tab, and the chip states the app reports (colour and text come from the status route). Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+| Idle | Speaking | Hearing you |
+|---|---|---|
+| ![Talk button, idle](docs/images/talk-idle.png) | ![Talk button, speaking](docs/images/talk-speaking.png) | ![Talk button, hearing you](docs/images/talk-hearing.png) |
+
+*Real screenshots, cropped to the Talk button at the bottom of the session composer. The chip text and colour show the voice state (green while voice runs). The connecting and error states are not captured here.*
 
 ## Features
 
@@ -63,8 +67,8 @@ browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend 
 ## Install
 
 ```
-git clone https://github.com/pawelgradziel/voice-mode-app.git
-kirocrew app install ./voice-mode-app
+git clone https://github.com/pawelgradziel/kirocrew-voice-mode-app.git
+kirocrew app install ./kirocrew-voice-mode-app
 ```
 
 Run the install from a copy outside a temporary directory. KiroCrew asks for consent in the dashboard: review the requested permissions and trust the app there. `kirocrew app install` also accepts a git URL. Update an installed app with `kirocrew app update` (needs a running gateway).
@@ -79,19 +83,22 @@ Open the app's Settings page in the dashboard.
 | Setting | Default | Meaning |
 |---|---|---|
 | `provider` | `gemini` | `gemini` or `grok` |
-| `language` | `en-US` | Spoken language |
+| `language` | `en-US` | Default spoken language (picked by name in Settings) |
 | `transcriptionLanguages` | `["pl-PL"]` | Extra input-transcription language hints. Empty means automatic detection |
 | `followSpokenLanguage` | `true` | Follow the language you speak |
 | `confirmBeforeSending` | `false` | Require a click before a relayed prompt is sent |
 | `allowOtherSessions` | `false` | Let the Talk chip steer sessions other than its own |
-| `audioOutput` | `headset` | `headset` or `speakers` |
-| `voice` | empty | Provider voice name |
+| `audioOutput` | `headset` | Echo handling: `headset` or `speakers` |
+| `outputDeviceId` | empty | Speaker / output device (empty is the system default) |
+| `voiceName` | empty | Voice per provider (`gemini`, `grok`); empty is the provider default |
+| `soundCues` | `true` | Start and end tones |
+| `greeting` | `true` | Spoken greeting on a fresh start |
 | `idleMinutes` | `3` | Stop after this much silence (1 to 30) |
 | `dailyCapMinutes` | `60` | Daily voice minutes cap (1 to 600) |
 
 ![Settings page layout](docs/images/settings-layout.svg)
 
-*Illustration: Section layout of the Voice Settings page (Provider and keys, Languages, Audio, Behavior, Diagnostics, Usage per model). Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+*Illustration: Section layout of the Voice Settings page (Provider and keys, Languages, Audio, Behavior, Usage per model, Diagnostics), with the controls each section holds. Hand-drawn SVG layout sketch, not a screenshot. It shows no real keys or usage numbers.*
 
 ## Usage
 
@@ -102,11 +109,10 @@ Open the app's Settings page in the dashboard.
 
 Relay limits: at most 8 relays per 60 s, 1 s minimum between relays, 2000 characters per utterance, very short or filler-only utterances are skipped.
 
-## Add real screenshots
+## Screenshots
 
-The images above are illustrations. To show the real UI, take these screenshots in your own signed-in dashboard and save them in `docs/images/`, then reference them here:
+The Talk button images above are real screenshots. The architecture, relay-flow and Settings images are illustrations. To add a real Settings or Voice-tab screenshot, take it in your own signed-in dashboard, save it in `docs/images/` and reference it here:
 
-- `docs/images/talk-chip.png`: the Talk chip in a session composer, ideally while listening.
 - `docs/images/voice-tab.png`: the Voice panel tab with a short transcript (use a harmless test session).
 - `docs/images/settings.png`: the Settings page with API keys not set or masked.
 
