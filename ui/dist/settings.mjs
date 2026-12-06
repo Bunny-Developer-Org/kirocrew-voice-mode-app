@@ -4,9 +4,83 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.1.0-20261206.3'
+import { apiBase } from './voice-client.mjs?v=0.1.1-20261206.1'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.1-20261206.1'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.1-20261206.1'
 
 const h = React.createElement
+const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', test: 'Test tone' }
+
+// Default language (single) and other languages (up to 3, checkbox list with a filter). Values stay BCP-47 codes;
+// stored codes are mapped onto the provider's list (pl-PL -> pl) and saved in the list's form on the next change.
+export function LanguageFields({ id, c, save }) {
+  const provider = c.provider === 'grok' ? 'grok' : 'gemini'
+  const opts = languageOptions(provider)
+  const [filter, setFilter] = useState('')
+  const def = matchLanguage(c.language, provider)
+  const others = (c.transcriptionLanguages || []).map((x) => matchLanguage(x, provider) || x)
+  const unlisted = (code) => `${languageName(code)} (not listed for ${PROVIDER_LABEL[provider]})`
+  const shown = opts.filter((o) => o.code !== def && (!filter || o.name.toLowerCase().includes(filter.toLowerCase())))
+  const full = others.filter((x) => x !== def).length >= MAX_OTHER_LANGUAGES
+  return [
+    h(Field, { key: 'def', label: 'Default language', htmlFor: id('language'), help: 'The voice speaks this by default and greets you in it.' },
+      h('select', { id: id('language'), className: 'vm-sel', value: def || c.language, 'aria-describedby': id('language') + '-help',
+        onChange: (e) => save({ language: e.target.value, transcriptionLanguages: others.filter((x) => x !== e.target.value) }) },
+        !def && h('option', { value: c.language }, unlisted(c.language)),
+        opts.map((o) => h('option', { key: o.code, value: o.code }, o.name)))),
+    h(Field, { key: 'oth', label: 'Other languages I speak', htmlFor: id('otherFilter'), help: `Up to ${MAX_OTHER_LANGUAGES}. Used as transcription hints so short phrases are not misheard as another language.` },
+      h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, width: '100%', maxWidth: 360 } },
+        others.length > 0 && h('div', { className: 'vm-ctl', 'aria-label': 'Selected languages' }, others.map((x) =>
+          h('button', { key: x, type: 'button', className: 'vm-btn', 'aria-label': `Remove ${languageName(x)}`,
+            onClick: () => save({ transcriptionLanguages: toggleOther(others, x, false, def) }) }, languageName(x) + ' ✕'))),
+        h('input', { id: id('otherFilter'), className: 'vm-in', placeholder: 'Filter languages', value: filter, 'aria-describedby': id('otherFilter') + '-help', onChange: (e) => setFilter(e.target.value) }),
+        h('div', { role: 'group', 'aria-label': 'Other languages', style: { maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border, rgba(128,128,128,.35))', borderRadius: 'var(--radius-md, 6px)', padding: '4px 8px' } },
+          shown.map((o) => {
+            const on = others.includes(o.code)
+            const cid = id('lang-' + o.code)
+            return h('div', { key: o.code, style: { display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' } },
+              h('input', { id: cid, type: 'checkbox', className: 'vm-chk', style: { marginTop: 0 }, checked: on, disabled: !on && full,
+                onChange: (e) => save({ transcriptionLanguages: toggleOther(others, o.code, e.target.checked, def) }) }),
+              h('label', { htmlFor: cid, style: { fontSize: 13 } }, o.name))
+          })))),
+    h(Check, { key: 'follow', id: id('followSpokenLanguage'), checked: c.followSpokenLanguage, onChange: (v) => save({ followSpokenLanguage: v }),
+      label: 'Follow the language I speak', help: 'The voice answers in the language of your last utterance.' }),
+  ]
+}
+
+// Output device: real devices with names after a one-time mic grant; '' = system default.
+export function OutputDeviceField({ id, value, onSave }) {
+  const [state, setState] = useState({ supported: true, devices: [], labelled: false })
+  useEffect(() => {
+    let alive = true
+    const md = globalThis.navigator && globalThis.navigator.mediaDevices
+    const refresh = () => listOutputs(md).then((s) => { if (alive) setState(s) })
+    refresh()
+    if (md && md.addEventListener) md.addEventListener('devicechange', refresh)
+    return () => { alive = false; if (md && md.removeEventListener) md.removeEventListener('devicechange', refresh) }
+  }, [])
+  const missing = !isPresent(value, state.devices)
+  const help = !state.supported ? 'This window cannot list audio devices; the system default is used.'
+    : missing ? 'The saved device is not connected: the system default plays until it is back.'
+      : 'Where the voice and the sound cues play. Applied when a conversation starts.'
+  return h(Field, { label: 'Speaker / output', htmlFor: id, help },
+    h('select', { id, className: 'vm-sel', value, 'aria-describedby': id + '-help', disabled: !state.supported, onChange: (e) => onSave(e.target.value) },
+      h('option', { value: '' }, 'System default'),
+      missing && h('option', { value }, 'Saved device (not connected)'),
+      state.devices.map((d) => h('option', { key: d.id, value: d.id }, d.label))),
+    state.supported && !state.labelled && state.devices.length > 0 && h('button', { type: 'button', className: 'vm-btn',
+      onClick: () => revealLabels().then(setState) }, 'Show device names'))
+}
+
+// Voice preset of the selected provider; stored per provider, '' = provider default.
+export function VoiceField({ id, provider, voiceName, onSave }) {
+  if (provider !== 'gemini' && provider !== 'grok') return null
+  const cur = voiceName[provider] || ''
+  return h(Field, { label: 'Voice', htmlFor: id, help: `${PROVIDER_LABEL[provider]} voice. Each provider keeps its own choice.` },
+    h('select', { id, className: 'vm-sel', value: cur, 'aria-describedby': id + '-help', onChange: (e) => onSave({ ...voiceName, [provider]: e.target.value }) },
+      h('option', { value: '' }, 'Provider default'),
+      voiceOptions(provider).map((v) => h('option', { key: v.id, value: v.id }, v.label))))
+}
 
 export const CSS = `
 .vm-set{display:flex;flex-direction:column;gap:14px;max-width:760px;color:var(--text,inherit)}
@@ -114,19 +188,14 @@ export function Settings({ api, settings, reload }) {
       c.geminiTier === 'free' && h('div', { role: 'status', className: 'vm-msg warn' }, 'Free tier: Google may use audio and text to improve its products. Use a paid key before reading real sessions.'),
       h(KeyField, { id: id('xkey'), label: 'xAI API key', provider: 'grok', info: settings.keys.grok, onSave: saveKey, onRemove: delKey })),
 
-    h(Section, { title: 'Languages' },
-      h(Field, { label: 'Default language', htmlFor: id('language'), help: 'Language code the voice speaks by default, e.g. en-US.' },
-        txt('language', 'sm', { init: c.language, fn: (e) => e.target.value !== c.language && save({ language: e.target.value }) })),
-      h(Field, { label: 'Other languages I speak', htmlFor: id('transcriptionLanguages'), help: 'Comma separated codes, e.g. pl-PL. Used as transcription hints.' },
-        txt('transcriptionLanguages', 'md', { init: (c.transcriptionLanguages || []).join(', '),
-          fn: (e) => save({ transcriptionLanguages: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) }) })),
-      h(Check, { id: id('followSpokenLanguage'), checked: c.followSpokenLanguage, onChange: (v) => save({ followSpokenLanguage: v }),
-        label: 'Follow the language I speak', help: 'The voice answers in the language of your last utterance.' })),
+    h(Section, { title: 'Languages', sub: `Languages ${PROVIDER_LABEL[c.provider] || 'the provider'} documents for live speech.` },
+      h(LanguageFields, { id, c, save })),
 
     h(Section, { title: 'Audio' },
-      h(Field, { label: 'Audio output', htmlFor: id('audioOutput'), help: 'Speakers turn on echo handling (half-duplex option on the Talk tab).' }, sel('audioOutput', [['headset', 'Headset'], ['speakers', 'Speakers']])),
-      h(Field, { label: 'Voice name', htmlFor: id('voice'), help: 'Provider voice preset.' },
-        txt('voice', 'md', { init: c.voice, fn: (e) => e.target.value !== c.voice && save({ voice: e.target.value }) })),
+      h(OutputDeviceField, { id: id('outputDeviceId'), value: c.outputDeviceId || '', onSave: (v) => save({ outputDeviceId: v }) }),
+      h(Field, { label: 'Echo handling', htmlFor: id('audioOutput'), help: 'Headset: you talk over the voice freely. Speakers: the voice is protected from hearing itself (half-duplex option on the Talk tab).' },
+        sel('audioOutput', [['headset', 'Headset (full duplex)'], ['speakers', 'Speakers (echo guard)']])),
+      h(VoiceField, { id: id('voiceName'), provider: c.provider, voiceName: c.voiceName || {}, onSave: (v) => save({ voiceName: v }) }),
       h(Check, { id: id('soundCues'), checked: c.soundCues !== false, onChange: (v) => save({ soundCues: v }),
         label: 'Sound cues', help: 'A short rising tone when voice is ready and a falling tone when it ends. Generated in the page; your microphone is muted while a cue plays.' }),
       h(Check, { id: id('greeting'), checked: c.greeting !== false, onChange: (v) => save({ greeting: v }),

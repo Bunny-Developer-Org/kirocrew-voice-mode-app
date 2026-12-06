@@ -2,9 +2,9 @@
 // side-panel tab, app page). It is a plain module singleton, so it outlives a popover that unmounts when
 // the owner clicks elsewhere. The mic is released on: Stop, backend `closed` (idle/cap/model request),
 // socket close, route (pathname) change, page hide, or a different session asking for the store.
-import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.0-20261206.3'
-import { playCue, cueDurationMs } from './cues.mjs?v=0.1.0-20261206.3'
-export { BUILD } from './build.mjs?v=0.1.0-20261206.3'
+import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.1-20261206.1'
+import { playCue, cueDurationMs } from './cues.mjs?v=0.1.1-20261206.1'
+export { BUILD } from './build.mjs?v=0.1.1-20261206.1'
 
 const NAV_POLL_MS = 1000
 const listeners = new Set()
@@ -51,6 +51,7 @@ export function reduce(s, e) {
     case 'relayed': return { ...s, lines: [...s.lines.slice(-30), { role: 'sent', text: e.text, queued: !!e.queued, done: true }] }
     case 'sent': return { ...s, pending: null, notice: `Sent to "${e.title}"` }
     case 'chip': return { ...s, chip: e.state }
+    case 'sink': return { ...s, notice: e.result === 'fallback' ? 'Chosen speaker not found: playing on the system default.' : 'This window cannot pick a speaker: playing on the system default.' }
     case 'meter': return { ...s, meter: e }
     case 'echo': return { ...s, echo: e }
     case 'tool': return { ...s, tool: e.status === 'start' ? e.name : '' }
@@ -101,6 +102,7 @@ export function refreshChip() {
   }, wait)
 }
 
+const outDevice = () => (settingsCache && settingsCache.config && settingsCache.config.outputDeviceId) || ''
 const cuesOn = () => !settingsCache || !settingsCache.config || settingsCache.config.soundCues !== false
 
 // Start cue: when the backend says ready, once per conversation. The uplink is muted while it sounds (and a short
@@ -109,7 +111,7 @@ function startCue() {
   if (readyCued || !cuesOn()) return
   readyCued = true
   if (client) client.muteUplink(cueDurationMs() + CUE_TAIL_MS)
-  playCue('start')
+  playCue('start', undefined, outDevice())
 }
 
 // End cue: at most one per conversation, after the mic is released. A start that never became ready gets it only
@@ -118,7 +120,7 @@ function endCue(failed) {
   if (cueEnded) return
   cueEnded = true
   if (!cuesOn()) return
-  if (readyCued || failed) playCue('end')
+  if (readyCued || failed) playCue('end', undefined, outDevice())
 }
 
 function onEvent(e) {
@@ -177,7 +179,7 @@ export async function start({ api, provider, sessionKey = '', halfDuplex = false
   }, NAV_POLL_MS)
   window.addEventListener('pagehide', onPageHide)
   try {
-    await client.start({ provider, sessionKey, halfDuplex, audio })
+    await client.start({ provider, sessionKey, halfDuplex, audio: { ...(audio || {}), outputDeviceId: outDevice() } })
   } catch (err) {
     cleanup()
     endCue(true)

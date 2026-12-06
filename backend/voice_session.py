@@ -320,7 +320,7 @@ class VoiceSession:
         provider = self._factory(
             name, api_key=key, instructions_for=lambda lang: instructions_for(lang, locked, relay),
             tools=TOOL_DECLARATIONS,
-            language=cfg["language"], voice=cfg["voice"], transcription_languages=cfg["transcriptionLanguages"],
+            language=cfg["language"], voice=cfg["voiceName"].get(name, ""), transcription_languages=cfg["transcriptionLanguages"],
         )
         self._mode = "starting"
         await self.refresh_chip()

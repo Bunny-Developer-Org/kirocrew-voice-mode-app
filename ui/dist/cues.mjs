@@ -1,6 +1,8 @@
 // Start/end sound cues, generated with WebAudio in the page: no asset download, no external host, CSP-safe.
 // Start = rising two-note chirp, end = falling two-note chirp. Total < 400 ms, peak gain 0.06 (quiet).
 // The cue runs in its OWN short-lived AudioContext, so it never touches the capture or playback graphs.
+import { applySink } from './audio-devices.mjs?v=0.1.1-20261206.1'
+
 export const CUE_PEAK_GAIN = 0.06
 const NOTE_S = 0.14
 const GAP_S = 0.02
@@ -9,11 +11,12 @@ export const CUE_NOTES = { start: [660, 880], end: [660, 440] }
 export function cueDurationMs() { return Math.round((NOTE_S * 2 + GAP_S) * 1000) }
 
 // Returns the cue length in ms (0 when WebAudio is unavailable). Never throws: a cue is decoration.
-export function playCue(kind, Ctx = typeof AudioContext !== 'undefined' ? AudioContext : null) {
+export function playCue(kind, Ctx = typeof AudioContext !== 'undefined' ? AudioContext : null, sinkId = '') {
   const notes = CUE_NOTES[kind]
   if (!notes || !Ctx) return 0
   try {
     const ctx = new Ctx()
+    if (sinkId) applySink(ctx, sinkId) // same output device as the voice; a missing device stays on default
     if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {})
     const t0 = ctx.currentTime + 0.01
     notes.forEach((hz, i) => {

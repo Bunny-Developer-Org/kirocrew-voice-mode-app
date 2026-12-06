@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .voices import VOICES, canonical_voice
+
 APP_NAME = "voice-mode"
 PROVIDERS = ("gemini", "grok")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_\-\.]{16,400}$")
@@ -41,7 +43,9 @@ DEFAULTS: dict[str, Any] = {
     "confirmBeforeSending": False,  # relay mode: send the owner's own words without a click (True = card + 1.5 s delay)
     "allowOtherSessions": False,  # Talk chip (focus mode) steers ONLY its own session unless this is on
     "audioOutput": "headset",  # headset | speakers
-    "voice": "",
+    "voice": "",  # legacy free-text voice (before 0.1.1); migrated into voiceName, kept for older configs
+    "voiceName": {"gemini": "", "grok": ""},  # per provider; "" = provider default; validated against voices.py
+    "outputDeviceId": "",  # page playback device (MediaDeviceInfo.deviceId); "" = system default
     "idleMinutes": 3,
     "dailyCapMinutes": 60,
 }
@@ -55,6 +59,11 @@ _INT_RANGES = {"idleMinutes": (1, 30), "dailyCapMinutes": (1, 600)}
 
 class SettingsError(ValueError):
     pass
+
+
+def migrate_voice(old: str) -> dict[str, str]:
+    """Old single free-text voice -> per-provider names: kept only for a provider whose list has it."""
+    return {p: (canonical_voice(p, old) or "") for p in VOICES}
 
 
 def data_dir() -> Path:
@@ -101,6 +110,8 @@ class Settings:
                         cfg[k] = self._validate(k, raw[k])
                     except SettingsError:
                         pass
+            if "voiceName" not in raw and cfg["voice"]:
+                cfg["voiceName"] = migrate_voice(cfg["voice"])
         return cfg
 
     def _validate(self, key: str, value: Any) -> Any:
@@ -127,6 +138,20 @@ class Settings:
         if key == "language":
             if not isinstance(value, str) or not _LANG_RE.match(value):
                 raise SettingsError("language must be a BCP-47 tag such as en-US")
+            return value
+        if key == "voiceName":
+            if not isinstance(value, dict) or not set(value) <= set(PROVIDERS):
+                raise SettingsError("voiceName must be an object keyed by provider")
+            out = {}
+            for prov, name in value.items():
+                canon = canonical_voice(prov, name) if isinstance(name, str) else None
+                if canon is None:
+                    raise SettingsError(f"voiceName.{prov} must be one of the documented voices or ''")
+                out[prov] = canon
+            return {**{p: "" for p in PROVIDERS}, **out}
+        if key == "outputDeviceId":
+            if not isinstance(value, str) or len(value) > 256 or not re.fullmatch(r"[A-Za-z0-9+/=_.\-]*", value):
+                raise SettingsError("outputDeviceId must be a device id string")
             return value
         if key == "voice":
             if not isinstance(value, str) or len(value) > 64 or not re.fullmatch(r"[A-Za-z0-9_\-]*", value):

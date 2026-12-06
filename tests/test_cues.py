@@ -57,13 +57,13 @@ class StoreWiringTests(unittest.TestCase):
         self.assertIn("if (e.t === 'state' && e.state === 'listening') startCue()", STORE)
         self.assertIn("if (readyCued || !cuesOn()) return", STORE)
         self.assertIn("client.muteUplink(", STORE)
-        self.assertLess(STORE.index("client.muteUplink("), STORE.index("playCue('start')"))
+        self.assertLess(STORE.index("client.muteUplink("), STORE.index("playCue('start', undefined, outDevice())"))
 
     def test_end_cue_after_mic_release_and_at_most_once(self):
         self.assertIn("if (cueEnded) return", STORE)
         stop = STORE[STORE.index("export function stop("):]
         self.assertLess(stop.index("cleanup()"), stop.index("endCue(false)"))
-        self.assertIn("if (readyCued || failed) playCue('end')", STORE)
+        self.assertIn("if (readyCued || failed) playCue('end', undefined, outDevice())", STORE)
         # failed starts: exactly the error paths call endCue(true)
         self.assertEqual(len(re.findall(r"endCue\(true\)", STORE)), 3)
 

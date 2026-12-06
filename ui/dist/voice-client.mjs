@@ -4,6 +4,8 @@
 // Wire protocol: see backend/voice_session.py. Up: PCM16 16 kHz binary + JSON text.
 // Down: PCM16 24 kHz binary + JSON text.
 
+import { applySink } from './audio-devices.mjs?v=0.1.1-20261206.1'
+
 const BASE = '/apps/voice-mode/api'
 const CAPTURE_URL = new URL('./capture-worklet.js', import.meta.url).href
 const PLAYBACK_URL = new URL('./playback-worklet.js', import.meta.url).href
@@ -21,6 +23,8 @@ export class VoiceClient {
     this.awaitingFirst = false
     this.bytesUp = 0
     this.mutedUntil = 0
+    this.outputDeviceId = ''
+    this.sink = 'default'
   }
 
   emit(e) {
@@ -79,6 +83,9 @@ export class VoiceClient {
     }
     node.connect(ctx.destination)
     this.play = { ctx, node }
+    // Chosen output device (Settings). 'fallback' = the device is gone or refused: the system default plays.
+    this.sink = await applySink(ctx, this.outputDeviceId)
+    if (this.sink === 'fallback' || this.sink === 'unsupported') this.emit({ t: 'sink', result: this.sink })
   }
 
   async startMic({ deviceId = '', echoCancellation = true, noiseSuppression = true, autoGainControl = true } = {}) {
@@ -135,6 +142,7 @@ export class VoiceClient {
 
   // -- session ---------------------------------------------------------------
   async start({ provider, sessionKey, halfDuplex, audio }) {
+    this.outputDeviceId = (audio && audio.outputDeviceId) || ''
     await this.connect()
     await this.startMic(audio)
     this.sendJson({ t: 'start', provider, sessionKey: sessionKey || '', halfDuplex: !!halfDuplex })
