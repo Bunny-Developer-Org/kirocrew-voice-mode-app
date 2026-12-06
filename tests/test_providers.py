@@ -291,6 +291,18 @@ class GrokTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evs[0].args, {})
         await p.close()
 
+    async def test_non_string_tool_arguments_do_not_kill_the_event_stream(self):
+        s = FakeSocket()
+        p, _ = self.make(s)
+        await p.connect()
+        s.feed({"type": "response.function_call_arguments.done", "name": "list_sessions", "call_id": "z",
+                "arguments": {"x": 1}})
+        s.feed({"type": "response.done"})
+        evs = await take(p.events(), 2)
+        self.assertEqual([type(e).__name__ for e in evs], ["ToolCall", "TurnComplete"])
+        self.assertEqual(evs[0].args, {"x": 1})
+        await p.close()
+
     async def test_language_hint_only_for_listed_languages(self):
         s = FakeSocket()
         p, _ = self.make(s)
