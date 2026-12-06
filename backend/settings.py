@@ -36,6 +36,8 @@ DEFAULTS: dict[str, Any] = {
     # The default language is always first; this list adds the others. Empty list = automatic detection.
     "transcriptionLanguages": ["pl-PL"],
     "followSpokenLanguage": True,
+    "soundCues": True,  # short WebAudio tones in the page when a conversation starts and ends
+    "greeting": True,  # one spoken welcome sentence on a fresh start
     "confirmBeforeSending": False,  # relay mode: send the owner's own words without a click (True = card + 1.5 s delay)
     "allowOtherSessions": False,  # Talk chip (focus mode) steers ONLY its own session unless this is on
     "audioOutput": "headset",  # headset | speakers
@@ -113,7 +115,7 @@ class Settings:
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
                 raise SettingsError(f"{key} must be an integer in [{lo}, {hi}]")
             return value
-        if key in ("followSpokenLanguage", "allowOtherSessions", "confirmBeforeSending"):
+        if key in ("followSpokenLanguage", "allowOtherSessions", "confirmBeforeSending", "soundCues", "greeting"):
             if not isinstance(value, bool):
                 raise SettingsError(f"{key} must be a boolean")
             return value

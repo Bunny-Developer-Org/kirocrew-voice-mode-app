@@ -530,6 +530,7 @@ class SessionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.settings = Settings(Path(self.tmp.name))
         self.settings.set_key("gemini", KEY)
+        self.settings.update_config({"greeting": False})  # greeting has its own tests (test_greeting.py)
         self.page = FakePage()
         self.gw = FakeGateway(list(SLOTS), {FOCUS: dict(DETAILS[FOCUS])})
         self.provider = ScriptedProvider()

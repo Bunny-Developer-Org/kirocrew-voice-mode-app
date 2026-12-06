@@ -75,10 +75,13 @@ async def settle(n=5):
 
 
 class SessionBase(unittest.IsolatedAsyncioTestCase):
+    GREETING = False  # the greeting has its own tests (test_greeting.py)
+
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.settings = Settings(Path(self.tmp.name))
         self.settings.set_key("gemini", KEY)
+        self.settings.update_config({"greeting": self.GREETING})
         self.page = FakePage()
         self.gw = FakeGateway([slot("k1", "Alpha", last=1), slot("k2", "Beta", last=2)], {"k2": {"last_assistant": "done"}})
         self.provider = ScriptedProvider()
