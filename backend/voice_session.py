@@ -24,6 +24,7 @@ from typing import Any, Awaitable, Callable, Protocol
 
 from .broker import RELAY_INSTRUCTION, SYSTEM_INSTRUCTION, TOOL_DECLARATIONS, Broker, fence
 from .relay import Turns
+from . import prompt_cleanup as _cleanup
 from .watcher import Announcement, RelayWatcher
 import logging
 
@@ -124,7 +125,9 @@ class VoiceSession:
         tick_seconds: float = TICK_SECONDS, clock: Callable[[], float] = time.monotonic,
         watch_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         relay_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        cleanup_http: Any = None,
     ) -> None:
+        self._cleanup_http = cleanup_http or _cleanup.aiohttp_http
         self._page = page
         self._settings = settings
         self._gw = gateway
@@ -336,6 +339,7 @@ class VoiceSession:
             confirm_relay=bool(cfg["confirmBeforeSending"]), on_relayed=self._on_relayed, on_relay_failed=self._on_relay_failed,
             sleep=self._relay_sleep,
             clock=self._clock,
+            improve=self._make_improve(name, key, cfg["language"]) if focus and cfg["improvePrompts"] else None,
         )
         self._half_duplex = cfg["audioOutput"] == "speakers" and msg.get("halfDuplex") is True
         locked = self.broker.locked
@@ -386,6 +390,18 @@ class VoiceSession:
                 await provider.playback_idle()  # Grok: response.create now, nothing is playing yet
         except Exception as exc:
             await self._fail_provider(type(exc).__name__)
+
+    def _make_improve(self, provider: str, key: str, language: str) -> Any:
+        """The broker's 'Improve my prompts' hook: owner transcript in, prompt out. Logs no text, only the outcome."""
+        async def improve(text: str) -> tuple[str, bool, str]:
+            res = await _cleanup.improve(provider, key, text, language, http=self._cleanup_http, clock=self._clock)
+            if res.usage_key and res.counters:
+                k, c = res.usage_key, res.counters
+                self._settings.update_usage(lambda d, day: _usage.add_tokens(d, day, k, c))
+            log.info("prompt cleanup: provider=%s rewritten=%s latency_ms=%s%s", provider,
+                     "yes" if res.rewritten else "no", res.latency_ms, f" fallback={res.reason}" if res.reason else "")
+            return res.text, res.rewritten, res.reason
+        return improve
 
     def _reset_counters(self) -> None:
         now = self._clock()

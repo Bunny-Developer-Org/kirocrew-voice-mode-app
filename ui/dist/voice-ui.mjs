@@ -1,7 +1,7 @@
 // Shared voice controls: the session-chip popover, the side-panel tab and the app page's Talk tab all render this.
 // State lives in voice-store.mjs, so closing a popover does not end the conversation.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import * as store from './voice-store.mjs?v=0.1.2+dev.20261206.3'
+import * as store from './voice-store.mjs?v=0.1.2+dev.20261206.4'
 
 const h = React.createElement
 const CONFIRM_DELAY_MS = 1500
@@ -10,6 +10,15 @@ const row = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', m
 const btn = { padding: '5px 10px', borderRadius: 6, border: '1px solid rgba(128,128,128,.5)', cursor: 'pointer', background: 'transparent', color: 'inherit' }
 const LS_MIC = 'voice-mode.micDeviceId'
 const clip = (t, n) => (t.length > n ? '…' + t.slice(-n) : t)
+
+// Transcript line labels. A relayed line says how it went out: rewritten by "Improve my prompts" ("Sent as: "),
+// or the owner's words unchanged because the cleanup failed or timed out ("(sent as spoken)").
+export function lineLabel(l) {
+  if (l.role === 'user') return 'You: '
+  if (l.role !== 'sent') return 'Voice: '
+  if (l.rewritten) return 'Sent as: '
+  return l.asSpoken ? 'Sent to session (sent as spoken): ' : 'Sent to session: '
+}
 
 export function useVoiceState() {
   return useSyncExternalStore(store.subscribe, store.getState, store.getState)
@@ -120,7 +129,7 @@ export function VoiceControls({ api, sessionKey = '', navigate, compact = false,
     h(ConfirmCard, { pending: v.pending }),
     recent.length > 0 && h('div', { style: { ...box, marginTop: 6 } },
       recent.map((l, i) => h('div', { key: i, style: l.role === 'sent' ? { opacity: .85, fontStyle: 'italic' } : null },
-        h('b', null, l.role === 'user' ? 'You: ' : l.role === 'sent' ? 'Sent to session: ' : 'Voice: '),
+        h('b', null, lineLabel(l)),
         clip(l.text, compact ? 140 : 400), l.queued ? ' (queued, the agent is busy)' : ''))),
     !compact && v.mic && h('div', { style: { opacity: .7, fontSize: 12 } },
       `Mic: echoCancellation=${v.mic.echoCancellation} noiseSuppression=${v.mic.noiseSuppression} autoGain=${v.mic.autoGainControl} rate=${v.mic.sampleRate}`),

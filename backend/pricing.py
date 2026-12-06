@@ -42,6 +42,19 @@ MODELS: dict[str, dict[str, Any]] = {
         "per_minute": 0.08,
         "source": SOURCES["grok"],
     },
+    # "Improve my prompts" text calls (prices fetched 2026-12-06; thinking is billed as output on Gemini).
+    "gemini/gemini-3.5-flash-lite": {
+        "basis": "tokens",
+        "input_per_m": {"TEXT": 0.30},
+        "output_per_m": {"TEXT": 2.50},
+        "source": "https://aistudio.google.com/docs/models/gemini-3.5-flash-lite#pricing",
+    },
+    "grok/grok-4.20-0309-non-reasoning": {
+        "basis": "tokens",
+        "input_per_m": {"TEXT": 1.25},
+        "output_per_m": {"TEXT": 2.50},
+        "source": "https://docs.grok.com/developers/models",
+    },
 }
 
 

@@ -40,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "followSpokenLanguage": True,
     "soundCues": True,  # short WebAudio tones in the page when a conversation starts and ends
     "greeting": True,  # one spoken welcome sentence on a fresh start
+    "improvePrompts": True,  # a stateless text-model rewrite of the owner's transcript before relay (prompt_cleanup.py)
     "confirmBeforeSending": False,  # relay mode: send the owner's own words without a click (True = card + 1.5 s delay)
     "allowOtherSessions": False,  # Talk chip (focus mode) steers ONLY its own session unless this is on
     "audioOutput": "headset",  # headset | speakers
@@ -126,7 +127,7 @@ class Settings:
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
                 raise SettingsError(f"{key} must be an integer in [{lo}, {hi}]")
             return value
-        if key in ("followSpokenLanguage", "allowOtherSessions", "confirmBeforeSending", "soundCues", "greeting"):
+        if key in ("followSpokenLanguage", "allowOtherSessions", "confirmBeforeSending", "soundCues", "greeting", "improvePrompts"):
             if not isinstance(value, bool):
                 raise SettingsError(f"{key} must be a boolean")
             return value

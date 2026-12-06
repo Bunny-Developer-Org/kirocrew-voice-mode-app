@@ -188,13 +188,14 @@ def _clean_title(title: str) -> str:
 
 
 class Pending:
-    __slots__ = ("id", "nonce", "key", "title", "text", "created", "relay", "turn_id")
+    __slots__ = ("id", "nonce", "key", "title", "text", "created", "relay", "turn_id", "info")
 
     def __init__(self, key: str, title: str, text: str, now: float, relay: bool = False, turn_id: int = 0) -> None:
         self.id = secrets.token_hex(8)
         self.nonce = secrets.token_urlsafe(24)
         self.key, self.title, self.text, self.created = key, title, text, now
         self.relay, self.turn_id = relay, turn_id
+        self.info: dict[str, Any] | None = None
 
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -216,8 +217,12 @@ class Broker:
         on_relay_failed: Callable[[str], Awaitable[None]] | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        improve: Callable[[str], Awaitable[tuple[str, bool, str]]] | None = None,
     ) -> None:
         self._gw = gateway
+        # "Improve my prompts": a stateless text-model rewrite of the OWNER'S transcript only (prompt_cleanup.py).
+        # Returns (text to send, rewritten?, fallback reason). None = send verbatim.
+        self._improve = improve
         self._emit = emit
         self._on_language = on_language
         self._on_stop = on_stop
@@ -391,7 +396,8 @@ class Broker:
             return False
         return len(self._relay_times) < RELAY_MAX_PER_WINDOW
 
-    async def _deliver_relay(self, key: str, text: str, turn_id: int, count_rate: bool = True) -> dict[str, Any]:
+    async def _deliver_relay(self, key: str, text: str, turn_id: int, count_rate: bool = True,
+                             info: dict[str, Any] | None = None) -> dict[str, Any]:
         """Send the owner's words into the session through POST /api/chat. Runs for auto-send and for a confirmed card."""
         baseline: int | None = None
         try:
@@ -402,7 +408,8 @@ class Broker:
             self._relay_times.append(self._clock())
         res = await self._gw.send_chat(key, text)
         queued = bool(res.get("queued")) if isinstance(res, dict) else False
-        await self._emit({"t": "relayed", "turnId": turn_id, "text": text, "queued": queued})
+        await self._emit({"t": "relayed", "turnId": turn_id, "text": text, "queued": queued,
+                          "rewritten": bool(info and info.get("rewritten")), "asSpoken": bool(info and info.get("asSpoken"))})
         if self._on_relayed is not None:
             await self._on_relayed(text, queued, baseline, turn_id)
         return {"queued": queued}
@@ -454,20 +461,33 @@ class Broker:
             reason = validate_relay_text(text)
             if reason:
                 return await self._relay_failed(turn, f"nothing was sent ({reason})", retry=False)
+            spoken, rewritten, why = text, False, "off"
+            if self._improve is not None:
+                try:
+                    text, rewritten, why = await self._improve(spoken)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # the cleanup is optional: any failure sends the owner's words as spoken
+                    text, rewritten, why = spoken, False, f"error:{type(exc).__name__}"
+                if not rewritten or validate_relay_text(text):
+                    text, rewritten = spoken, False
+            info = {"original": spoken if rewritten else "", "rewritten": rewritten,
+                    "asSpoken": self._improve is not None and not rewritten, "why": "" if rewritten else why}
             row = await self._focus(refresh=True)
             if self.confirm_relay:
                 if self._pending is not None and self._clock() - self._pending.created <= PENDING_TTL:
                     return await self._relay_failed(turn, "another confirmation is still open", retry=True)
                 self._pending = Pending(self.focus_key, row["title"], text, self._clock(), relay=True, turn_id=turn.id)
                 p = self._pending
+                p.info = info
                 self._arm_expiry(p)
                 await self._emit({
                     "t": "pending", "pendingId": p.id, "nonce": p.nonce, "title": p.title, "text": p.text,
                     "keyTail": self.focus_key[-8:], "targetPendingApproval": bool(row.get("pending_approval")),
-                    "ttl": PENDING_TTL, "relay": True,
+                    "ttl": PENDING_TTL, "relay": True, "original": info["original"],
                 })
                 return
-            await self._deliver_relay(self.focus_key, text, turn.id, count_rate=False)
+            await self._deliver_relay(self.focus_key, text, turn.id, count_rate=False, info=info)
         except GatewayError as exc:
             await self._relay_failed(turn, f"send failed: {exc.diag()}", retry=True)
         except asyncio.CancelledError:
@@ -555,7 +575,7 @@ class Broker:
         self._last_send = now
         try:
             if p.relay:
-                await self._deliver_relay(p.key, p.text, p.turn_id, count_rate=False)
+                await self._deliver_relay(p.key, p.text, p.turn_id, count_rate=False, info=p.info)
             else:
                 await self._gw.send_chat(p.key, p.text)
         except GatewayError as exc:

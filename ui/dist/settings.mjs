@@ -4,9 +4,9 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.3'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.3'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.3'
+import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.4'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.4'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.4'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', test: 'Test tone' }
@@ -158,6 +158,8 @@ function KeyField({ id, label, provider, info, onSave, onRemove }) {
     set && h('button', { type: 'button', className: 'vm-btn danger', onClick: () => onRemove(provider) }, 'Remove'))
 }
 
+export const IMPROVE_HELP = 'Before sending, a short text-model call turns your spoken words into a clear prompt. It sees only what you said, not the session. Off: your words are sent exactly as spoken.'
+
 export const hasAnyKey = (keys) => !!keys && Object.values(keys).some((k) => k && k.set)
 export const GETTING_STARTED = [
   'Add a Gemini or Grok API key below.',
@@ -227,7 +229,9 @@ export function Settings({ api, settings, reload }) {
       h(Check, { id: id('soundCues'), checked: c.soundCues !== false, onChange: (v) => save({ soundCues: v }),
         label: 'Sound cues', help: 'A short rising tone when voice is ready and a falling tone when it ends. Generated in the page; your microphone is muted while a cue plays.' }),
       h(Check, { id: id('greeting'), checked: c.greeting !== false, onChange: (v) => save({ greeting: v }),
-        label: 'Spoken greeting', help: 'On a fresh start the voice asks what you would like to do, in your default language. Skipped if you speak first. It is never sent to the session.' })),
+        label: 'Spoken greeting', help: 'On a fresh start the voice asks what you would like to do, in your default language. Skipped if you speak first. It is never sent to the session.' }),
+      h(Check, { id: id('improvePrompts'), checked: c.improvePrompts !== false, onChange: (v) => save({ improvePrompts: v }),
+        label: 'Improve my prompts', help: IMPROVE_HELP })),
 
     h(Section, { title: 'Behavior' },
       h(Check, { id: id('confirmBeforeSending'), checked: c.confirmBeforeSending, onChange: (v) => save({ confirmBeforeSending: v }),
@@ -286,7 +290,9 @@ function BugReport({ api }) {
 }
 
 // -- usage (estimate) --------------------------------------------------------------------------------------------
-const MODEL_LABEL = { 'gemini/gemini-4-live': 'Gemini 4 Live', 'grok/grok-voice-3.0': 'Grok Voice 3.0', legacy: 'Before per-provider tracking' }
+const MODEL_LABEL = { 'gemini/gemini-4-live': 'Gemini 4 Live', 'grok/grok-voice-3.0': 'Grok Voice 3.0',
+  'gemini/gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite (prompt cleanup)', 'grok/grok-4.20-0309-non-reasoning': 'Grok 4.20 (prompt cleanup)',
+  legacy: 'Before per-provider tracking' }
 
 export function fmtCost(cost) {
   // Every money value is an ESTIMATE; an unpriced part is "price unknown", never a guessed number.
@@ -316,7 +322,7 @@ function UsagePanel({ api }) {
   const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--accent, inherit)' } }, text)
   const period = (p, key) => h('td', null,
     `${(p.minutes || 0).toFixed(1)} min`, h('br'),
-    key.startsWith('grok/') ? 'tokens n/a, billed per minute' : fmtTokens(p), h('br'),
+    key === 'grok/grok-voice-3.0' ? 'tokens n/a, billed per minute' : fmtTokens(p), h('br'),
     h('span', { title: u.tooltip, className: 'vm-est' }, fmtCost(p.cost)))
   return h(Section, { title: 'Usage per model (estimate)' },
     u.pricesStale && h('div', { role: 'status', className: 'vm-msg warn', style: { marginBottom: 8 } },

@@ -2,7 +2,7 @@
 
 A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live or Grok Voice). Your words are relayed to the current session as the prompt, and the voice model speaks short summaries of what the session does.
 
-> **Status: spike.** Version 0.1.1. See [Status](#status) for what has been verified live and what has not.
+> **Status: early release.** Version 0.1.2, with fixes under [Unreleased](CHANGELOG.md). See [Status](#status) for what has been verified live and what has not.
 
 ## How it looks
 
@@ -17,7 +17,8 @@ The Talk button in a KiroCrew session window, in three states:
 ## Features
 
 - Realtime two-way voice with **Gemini** (`gemini-4-live`) or **Grok** (`grok-voice-3.0`). Gemini is the default provider.
-- **Relay mode.** The voice model does not answer for the session. Your own transcribed utterance is sent verbatim to the session as the prompt. The model only names a stored utterance (`relay_user_request`), it never supplies prompt text.
+- **Relay mode.** The voice model does not answer for the session. Your own transcribed utterance becomes the session prompt. The voice model only names a stored utterance (`relay_user_request`); it never supplies prompt text.
+- **Improve my prompts** (Settings, on by default). Before sending, one short call to a small text model of the same provider (Gemini `gemini-3.5-flash-lite`, Grok `grok-4.20-0309-non-reasoning`) turns your spoken words into a clear prompt. It removes fillers and keeps every request, name, path and number. It sees only what you said: no session text, no voice-model output, no history. If it fails or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel then shows "Sent as: ..." or "(sent as spoken)" under your line. Turn it off to always send your words exactly as spoken. Its tokens are counted in the usage estimate.
 - **Session watcher.** After a relay, the app polls the session and announces when the turn is done, when a tool approval is waiting, or when an error occurs. It only announces approvals and never answers them.
 - **Talk chip** in the session composer (focus-session mode): steers only the session it is attached to, unless "allow other sessions" is on.
 - **Voice panel tab** with the live transcript and send confirmation card.
@@ -30,6 +31,12 @@ The Talk button in a KiroCrew session window, in three states:
 ![Relay flow from spoken request to spoken summary](docs/images/relay-flow.svg)
 
 *Illustration: From your spoken request to a short spoken summary, with the focus-session lock and optional click-confirm. Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+
+1. You speak. The voice provider transcribes your words.
+2. The voice model decides the utterance is meant for the session and calls `relay_user_request`. That call names the utterance and carries no text.
+3. With **Improve my prompts** on, the app sends your transcript, and nothing else, to a small text model for cleanup. Off, or on failure, your words go as spoken.
+4. The app posts the prompt into the session as your message ("Sent by the Voice Mode app"). The click-confirm card shows it first if you turned that on.
+5. The app watches the session and, at a quiet moment, has the voice give a short summary when the agent finishes, waits for an approval, or fails.
 
 ## Architecture
 
@@ -129,7 +136,7 @@ Do not commit screenshots that show real session content or key fragments.
 
 ## Status
 
-This is a spike, not a finished product.
+An early release: the main flow works live, several paths are covered only by offline tests.
 
 - **Verified live:** Gemini relay (speech to session prompt and steering) works against a real KiroCrew install.
 - **Unverified live:** recent Grok adapter changes, speaker output (echo handling), mid-session language switching, the Gemini and Grok session time limits, and the usage-counter semantics (per turn or cumulative). These paths are covered only by offline tests with fake sockets.

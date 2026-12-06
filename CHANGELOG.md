@@ -4,6 +4,10 @@ All notable changes to Voice Mode are documented in this file. The format follow
 
 ## [Unreleased]
 
+### Talk
+
+- **Improve my prompts** (Settings, on by default): before your words go to the session, one short call to a small text model of the same provider turns them into a clear prompt. It removes fillers and greetings and keeps every request, name, path and number. The models are Gemini `gemini-3.5-flash-lite` and Grok `grok-4.20-0309-non-reasoning`. The call sees only your transcript, never the session or the voice model's output, and the voice model still cannot write a prompt. If the call fails, returns something odd or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel shows "Sent as: ..." under your line, or "(sent as spoken)". The confirm card, if you use it, shows the rewrite. backend.log records only whether it was rewritten, the latency and the fallback reason, never the text. The calls' tokens appear in the usage estimate.
+
 ### Settings
 
 - **Settings is the main page**: the Voice Mode app page now opens on Settings. Until an API key is saved, Settings starts with a short Getting started list: add a key, pick provider and languages, then click Talk in a session's composer bar. After a key is saved it collapses to one line with a "Show getting started" link.

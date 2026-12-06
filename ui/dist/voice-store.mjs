@@ -2,9 +2,9 @@
 // side-panel tab, app page). It is a plain module singleton, so it outlives a popover that unmounts when
 // the owner clicks elsewhere. The mic is released on: Stop, backend `closed` (idle/cap/model request),
 // socket close, route (pathname) change, page hide, or a different session asking for the store.
-import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.3'
-import { playCue, cueDurationMs } from './cues.mjs?v=0.1.2+dev.20261206.3'
-export { BUILD } from './build.mjs?v=0.1.2+dev.20261206.3'
+import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.4'
+import { playCue, cueDurationMs } from './cues.mjs?v=0.1.2+dev.20261206.4'
+export { BUILD } from './build.mjs?v=0.1.2+dev.20261206.4'
 
 const NAV_POLL_MS = 1000
 const listeners = new Set()
@@ -61,7 +61,8 @@ export function reduce(s, e) {
       return { ...s, error: e.message, starting: false, status: s.starting ? 'idle' : s.status }
     case 'pending': return { ...s, pending: e, pendingShownAt: Date.now() }
     case 'pending_cleared': return { ...s, pending: s.pending && s.pending.pendingId === e.pendingId ? null : s.pending }
-    case 'relayed': return { ...s, lines: [...s.lines.slice(-30), { role: 'sent', text: e.text, queued: !!e.queued, done: true }] }
+    case 'relayed': return { ...s, lines: [...s.lines.slice(-30), { role: 'sent', text: e.text, queued: !!e.queued, done: true,
+      rewritten: e.rewritten === true, asSpoken: e.asSpoken === true }] }
     case 'sent': return { ...s, pending: null, notice: `Sent to "${e.title}"` }
     case 'chip': return { ...s, chip: e.state }
     case 'sink': return { ...s, notice: e.result === 'fallback' ? 'Chosen speaker not found: playing on the system default.' : 'This window cannot pick a speaker: playing on the system default.' }
