@@ -37,7 +37,10 @@ export function reduce(s, e) {
     case 'closed': return { ...s, status: 'idle', starting: false, pending: null, stopReason: e.reason || '' }
     case 'socket_closed': return { ...s, status: 'idle', starting: false, pending: null,
       error: e.code === 4001 ? 'Voice moved to a newer window or session.' : s.error }
-    case 'error': return { ...s, error: e.message }
+    case 'error':
+      // A start refusal arrives as an error with no `closed`/`state` after it: leave the connecting state,
+      // or the UI would keep a dead socket and an open mic as "Connecting…" forever.
+      return { ...s, error: e.message, starting: false, status: s.starting ? 'idle' : s.status }
     case 'pending': return { ...s, pending: e, pendingShownAt: Date.now() }
     case 'pending_cleared': return { ...s, pending: s.pending && s.pending.pendingId === e.pendingId ? null : s.pending }
     case 'relayed': return { ...s, lines: [...s.lines.slice(-30), { role: 'sent', text: e.text, queued: !!e.queued, done: true }] }
@@ -79,7 +82,10 @@ export function refreshChip() {
 }
 
 function onEvent(e) {
+  const wasStarting = state.starting
   set(reduce(state, e))
+  // Start refusal: close the socket and release the mic; the backend sends no `closed` for it.
+  if (e.t === 'error' && wasStarting) cleanup()
   if (e.t === 'chip' || e.t === 'closed' || e.t === 'socket_closed' || e.t === 'error' || e.t === 'state') refreshChip()
   if ((e.t === 'chip' || e.t === 'state') && client) client.sendJson({ t: 'diag', ...chipDiag() })
   if (e.t === 'closed' || e.t === 'socket_closed') cleanup()
