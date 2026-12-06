@@ -1,6 +1,6 @@
 {
   "name": "voice-mode",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "displayName": "Voice Mode",
   "description": "Talk to your current KiroCrew session: duplex voice with Gemini Live or Grok Voice that relays your words as the prompt and speaks back short summaries. Click Talk in a session's composer bar to start; your own transcript is sent to that session verbatim, the session's agent does the work, and the voice confirms, asks short clarifications and announces when the agent finishes or needs an approval. Keys stay on your machine in a masked store, the voice can never approve tool calls, and model-written text is sent only after your click.",
   "repo": "kirocrew-voice-mode-app",

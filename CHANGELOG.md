@@ -4,6 +4,10 @@ All notable changes to Voice Mode are documented in this file. The format follow
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+Voice Mode can now clean up your spoken words into a clear prompt before it sends them to the session, and Grok relays and the Settings page are more reliable.
+
 ### Talk
 
 - **Improve my prompts** (Settings, on by default): before your words go to the session, one short call to a small text model of the same provider turns them into a clear prompt. It removes fillers and greetings and keeps every request, name, path and number. The models are Gemini `gemini-3.5-flash-lite` and Grok `grok-4.20-0309-non-reasoning`. The call sees only your transcript, never the session or the voice model's output, and the voice model still cannot write a prompt. If the call fails, returns something odd or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel shows "Sent as: ..." under your line, or "(sent as spoken)". The confirm card, if you use it, shows the rewrite. backend.log records only whether it was rewritten, the latency and the fallback reason, never the text. The calls' tokens appear in the usage estimate.
@@ -20,7 +24,6 @@ All notable changes to Voice Mode are documented in this file. The format follow
 - **More to see in the log**: backend.log now has an "announcement queued / injected" line (kind, how long it waited), a "voice stats" line once a minute (uplink frames, frames muted by the speakers echo guard, provider events, model turns, announcements, seconds of speech since the last provider event), "stall" and "reconnected" lines, and lines for a provider goAway or an ended provider stream. None of them holds transcript text.
 - **No raw paths in backend.log from warnings**: redaction now starts on the first line of the backend process, before the other modules are imported, so a warning printed while a module compiles cannot show your home folder. The "Changing state of started or joined application is deprecated" warning is gone: the stop reason lives in a holder object set before the app starts.
 - **Readable buttons on hover**: the selected tab and other primary buttons kept white text on the pale hover background, because the generic `.vm-btn:hover` rule outranked `.vm-btn.primary`. Primary buttons now keep the theme's accent background and accent text on hover, press and focus, with a light inner ring as the hover cue. Other buttons get the subtle hover surface with the normal text colour.
-
 - **Grok transcript lines**: each Grok utterance now shows as one "You:" line that updates in place until its final text. Partial lines ("Uh, what's" before "Uh, what's your name?") and exact repeats ("Um, alright." twice) no longer appear. Lines are keyed by Grok's `item_id`; a late `updated` after `completed`, or a repeated `completed`, changes nothing.
 - **No partial or duplicate relays with Grok**: the relay keys turns by the same `item_id`, so the session gets one message per utterance with the final text. A repeated transcript for an utterance that was already sent is never sent again.
 - **Provider choice is saved**: picking Gemini or Grok on the Talk tab now saves it as the default provider, so the Settings tab and the Talk chip use the same value after you leave and come back. The key-less test tone stays a one-off choice and is labelled "not saved". The Talk tab keeps its provider select when the chosen provider has no key, so you can switch back.

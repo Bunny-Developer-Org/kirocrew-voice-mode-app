@@ -4,7 +4,7 @@
 // Wire protocol: see backend/voice_session.py. Up: PCM16 16 kHz binary + JSON text.
 // Down: PCM16 24 kHz binary + JSON text.
 
-import { applySink } from './audio-devices.mjs?v=0.1.2+dev.20261206.5'
+import { applySink } from './audio-devices.mjs?v=0.2.0-20261206.1'
 
 const BASE = '/apps/voice-mode/api'
 const CAPTURE_URL = new URL('./capture-worklet.js', import.meta.url).href
