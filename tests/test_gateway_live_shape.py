@@ -66,6 +66,15 @@ class GatewayLiveShapeTests(unittest.TestCase):
         self.assertIn("Settings > About", d["last_assistant"])
         self.assertFalse(any(p.startswith("/api/chat/slots/") for _, p, _ in fake.calls), fake.calls)
 
+    def test_get_slot_accepts_the_same_key_aliases_as_normalize_slot_row(self):
+        fake = FakeGatewayHTTP()
+        fake.rows = [{"slot": SLOT, "title": "Alt key", "running": True, "messages": 2},
+                     {"id": "chat-9", "title": "Id key"}]
+        d = asyncio.run(client(fake).get_slot(SESSION))
+        self.assertEqual((d["key"], d["title"], d["running"], d["total"]), (SLOT, "Alt key", True, 2))
+        d = asyncio.run(client(fake).get_slot("chat-9"))
+        self.assertEqual((d["key"], d["title"]), ("chat-9", "Id key"))
+
     def test_send_uses_the_slot_key_and_the_immediate_json_mode(self):
         fake = FakeGatewayHTTP()
         asyncio.run(client(fake).send_chat(SESSION, "where is the transcript?"))
