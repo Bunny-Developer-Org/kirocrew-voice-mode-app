@@ -26,8 +26,14 @@ export default function TalkToggle(props) {
   const onClose = props && typeof props.onClose === 'function' ? props.onClose : () => {}
 
   useEffect(() => {
-    store.setQueryClient(queryClient, qcErr)
-    if (props && typeof props.onClose === 'function') store.setHostRefresh(props.onClose) // host chip re-read path
+    // Chip-refresh helpers are optional: a page can still hold an OLDER voice-store.mjs instance after an app
+    // update (one module instance per URL per page load), so a missing or throwing helper must never block Talk.
+    try {
+      if (typeof store.setQueryClient === 'function') store.setQueryClient(queryClient, qcErr)
+      if (props && typeof props.onClose === 'function' && typeof store.setHostRefresh === 'function') {
+        store.setHostRefresh(props.onClose) // host chip re-read path
+      }
+    } catch (_) { /* refresh wiring only; start/stop below must still run */ }
     const now = Date.now()
     if (now - lastToggle < 400) { onClose(); return }
     lastToggle = now
