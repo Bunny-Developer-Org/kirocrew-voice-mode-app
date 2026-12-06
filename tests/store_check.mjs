@@ -25,12 +25,65 @@ assert.equal(s.pending, null); assert.equal(s.status, 'idle'); assert.equal(s.st
 s = store.reduce(s, { t: 'relayed', turnId: 1, text: 'run the tests', queued: true })
 assert.equal(s.lines.at(-1).role, 'sent'); assert.equal(s.lines.at(-1).queued, true)
 
+// A start refusal (no key / daily cap) is an error with no following closed/state: it must leave the
+// connecting state so the store does not keep a dead socket and an open mic as "Connecting…" forever.
+const e = store.reduce({ ...store.getState(), starting: true, status: 'connecting' },
+  { t: 'error', message: 'daily minute cap reached' })
+assert.equal(e.starting, false); assert.equal(e.status, 'idle'); assert.equal(e.error, 'daily minute cap reached')
+
 // start failure path: no WebSocket in node -> error is reported, state is clean, nothing is left running
 const api = { post: async () => ({ port: 1, ticket: 't' }), get: async () => ({}) }
 await store.start({ api, provider: 'test', sessionKey: 'dashboard:chat-1' })
 assert.equal(store.isActive(), false)
 assert.ok(store.getState().error, 'start failure must surface an error')
 assert.equal(listeners.pagehide, undefined, 'pagehide listener removed after a failed start')
+
+// backend start refusal after the socket + mic are open: the error must close both and leave idle
+let micStops = 0
+let audioCloses = 0
+class FakeTrack { getSettings() { return { echoCancellation: true } } stop() { micStops += 1 } }
+class FakeNode {
+  constructor() { this.port = { postMessage() {}, onmessage: null } }
+  connect() {} disconnect() {}
+}
+class FakeAudioContext {
+  constructor() { this.state = 'running'; this.sampleRate = 24000; this.destination = {}; this.audioWorklet = { addModule: async () => {} } }
+  async resume() {} async close() { audioCloses += 1 }
+  createMediaStreamSource() { return { connect() {} } }
+}
+Object.defineProperty(globalThis, 'navigator', { configurable: true,
+  value: { mediaDevices: { getUserMedia: async () => {
+    const track = new FakeTrack()
+    return { getAudioTracks: () => [track], getTracks: () => [track] }
+  } } } })
+globalThis.AudioContext = FakeAudioContext
+globalThis.AudioWorkletNode = FakeNode
+let fakeWs = null
+class FakeWebSocket {
+  constructor() {
+    this.readyState = 0; this.bufferedAmount = 0; this.sent = []; fakeWs = this
+    setTimeout(() => { this.readyState = 1; this.onopen && this.onopen() }, 0)
+  }
+  send(d) { this.sent.push(d) }
+  close() {
+    if (this.readyState === 3) return
+    this.readyState = 3
+    this.onclose && this.onclose({ code: 1000 })
+  }
+}
+globalThis.WebSocket = FakeWebSocket
+await store.start({ api, provider: 'test', sessionKey: 'dashboard:chat-1' })
+assert.equal(store.isActive(), true, 'socket and mic open while waiting for the backend')
+assert.ok(store.getState().mic, 'mic is open after start')
+assert.ok(fakeWs && fakeWs.sent.some((d) => typeof d === 'string' && d.includes('"t":"start"')))
+fakeWs.onmessage({ data: JSON.stringify({ t: 'error', message: 'daily minute cap reached' }) })
+assert.equal(store.isActive(), false)
+assert.equal(store.getState().starting, false)
+assert.equal(store.getState().status, 'idle')
+assert.equal(store.getState().error, 'daily minute cap reached')
+assert.equal(micStops, 1, 'the mic track is stopped on a start refusal')
+assert.equal(fakeWs.readyState, 3, 'the socket is closed on a start refusal')
+assert.equal(listeners.pagehide, undefined, 'pagehide listener removed on a start refusal')
 
 // ensureSession and stop are safe when idle
 store.ensureSession('other'); store.stop('x')
