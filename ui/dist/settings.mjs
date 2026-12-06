@@ -4,9 +4,9 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.1.2-20261206.1'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2-20261206.1'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2-20261206.1'
+import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.1'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.1'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.1'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', test: 'Test tone' }

@@ -1,7 +1,7 @@
 // Shared voice controls: the session-chip popover, the side-panel tab and the app page's Talk tab all render this.
 // State lives in voice-store.mjs, so closing a popover does not end the conversation.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import * as store from './voice-store.mjs?v=0.1.2-20261206.1'
+import * as store from './voice-store.mjs?v=0.1.2+dev.20261206.1'
 
 const h = React.createElement
 const CONFIRM_DELAY_MS = 1500
@@ -91,17 +91,20 @@ export function VoiceControls({ api, sessionKey = '', navigate, compact = false,
 
   if (loadErr) return h('div', { role: 'alert', style: { ...box, color: '#c33' } }, 'Voice backend not reachable: ' + loadErr)
   if (!settings) return h('div', { style: { padding: 10, opacity: .7 } }, 'Loading…')
-  if (!keyOk && !active) {
+  if (!keyOk && !active && !allowProviderChoice) { // the app page keeps its provider select so you can switch back
     return h('div', { style: box },
       h('div', null, `No API key set for ${provider}.`),
       h('button', { style: { ...btn, marginTop: 6 }, onClick: openSettings }, 'Open Voice settings'))
   }
   return h('div', { style: compact ? { padding: 10 } : null },
     h('div', { style: row },
-      allowProviderChoice && h('select', { value: provider, onChange: (e) => setProvider(e.target.value), disabled: active },
+      allowProviderChoice && h('select', { value: provider, 'aria-label': 'Voice provider', disabled: active,
+        // Gemini/Grok are saved as the default provider (the Settings tab and the Talk chip use the same value);
+        // the test tone is a one-off choice for this page and is not saved.
+        onChange: (e) => { const p = e.target.value; setProvider(p); store.saveProvider(api, p).then((s) => { if (s) setSettings(s) }) } },
         h('option', { value: 'gemini' }, 'Gemini 4 Live'),
         h('option', { value: 'grok' }, 'Grok Voice 3.0'),
-        h('option', { value: 'test' }, 'Test tone (no key)')),
+        h('option', { value: 'test' }, 'Test tone (no key, not saved)')),
       speakers && h('label', null, h('input', { type: 'checkbox', checked: halfDuplex, disabled: active, onChange: (e) => setHalfDuplex(e.target.checked) }), ' half-duplex'),
       active
         ? h('button', { style: btn, onClick: () => store.stop('stopped') }, 'Stop')

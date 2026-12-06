@@ -197,9 +197,13 @@ class GrokProvider(Provider):
                 return [Transcript("assistant", msg["delta"])]
         elif t in ("conversation.item.input_audio_transcription.completed",
                    "conversation.item.input_audio_transcription.updated"):
+            # Both events carry `item_id` and the WHOLE transcript so far (`updated` is cumulative, may correct earlier
+            # text, and can arrive after `completed`; `completed` can repeat). Keyed by item id downstream, so one
+            # utterance is one line and one turn. https://docs.grok.com/developers/rest-api-reference/inference/voice
             text = msg.get("transcript")
+            item = msg.get("item_id") if isinstance(msg.get("item_id"), str) else ""
             if isinstance(text, str) and text:
-                return [Transcript("user", text, final=t.endswith("completed"), cumulative=True)]
+                return [Transcript("user", text, final=t.endswith("completed"), cumulative=True, item_id=item[:80])]
         elif t == "response.function_call_arguments.done":
             raw_args = msg.get("arguments")
             if isinstance(raw_args, str):

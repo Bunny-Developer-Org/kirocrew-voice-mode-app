@@ -2,9 +2,9 @@
 // side-panel tab, app page). It is a plain module singleton, so it outlives a popover that unmounts when
 // the owner clicks elsewhere. The mic is released on: Stop, backend `closed` (idle/cap/model request),
 // socket close, route (pathname) change, page hide, or a different session asking for the store.
-import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.2-20261206.1'
-import { playCue, cueDurationMs } from './cues.mjs?v=0.1.2-20261206.1'
-export { BUILD } from './build.mjs?v=0.1.2-20261206.1'
+import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.1'
+import { playCue, cueDurationMs } from './cues.mjs?v=0.1.2+dev.20261206.1'
+export { BUILD } from './build.mjs?v=0.1.2+dev.20261206.1'
 
 const NAV_POLL_MS = 1000
 const listeners = new Set()
@@ -30,6 +30,19 @@ export function reduce(s, e) {
   switch (e.t) {
     case 'transcript': {
       const lines = s.lines.slice(-30)
+      if (e.itemId) {
+        // Grok: every event of one utterance carries the item id and the whole text so far. One line per item,
+        // updated in place; a late `updated` after the final text, or a repeated `completed`, changes nothing.
+        const i = lines.findIndex((l) => l.itemId === e.itemId && l.role === e.role)
+        if (i >= 0) {
+          const l = lines[i]
+          if (l.final && e.final !== true) return s
+          lines[i] = { ...l, text: e.text, final: l.final || e.final === true, done: l.done || e.final === true }
+          return { ...s, lines }
+        }
+        lines.push({ role: e.role, text: e.text, itemId: e.itemId, final: e.final === true, done: e.final === true })
+        return { ...s, lines }
+      }
       const last = lines[lines.length - 1]
       if (last && last.role === e.role && !last.done) {
         // Cumulative events (Grok user "updated") replace the open line; the rest append.
@@ -149,6 +162,20 @@ export async function loadSettings(api, force = false) {
 }
 export function clearError() { if (!isActive()) set({ error: '', notice: '', stopReason: '' }) }
 export function invalidateSettings() { settingsCache = null }
+
+// One source of truth for the default provider: the settings route. The Talk tab saves Gemini/Grok there (so the
+// Settings tab and the Talk chip agree); the key-less test tone is never saved. Returns the fresh settings or null.
+export const SAVED_PROVIDERS = ['gemini', 'grok']
+export async function saveProvider(api, provider) {
+  if (!SAVED_PROVIDERS.includes(provider)) return null
+  try {
+    await api.put(`${apiBase}/settings`, { provider })
+    return await loadSettings(api, true)
+  } catch (err) {
+    set({ error: 'Could not save the provider: ' + String(err && err.message ? err.message : err).slice(0, 160) })
+    return null
+  }
+}
 
 // Where the conversation lives: the route path plus the session the dashboard shows (`/chat?sid=<slot key>`,
 // static/dist main chunk). Switching sessions keeps the path `/chat`, so the `sid` is part of the place.

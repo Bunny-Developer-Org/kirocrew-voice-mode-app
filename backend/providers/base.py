@@ -45,6 +45,7 @@ class Transcript:
     text: str
     final: bool = False
     cumulative: bool = False  # True: text replaces the open line (Grok "updated"); False: append
+    item_id: str = ""  # provider conversation item (Grok `item_id`): every event of one utterance carries the same id
 
 
 @dataclass

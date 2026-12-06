@@ -1,6 +1,7 @@
 """Client log route, lifecycle lines and the node checks for clientlog.mjs."""
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -44,7 +45,8 @@ class ClientLineTests(unittest.TestCase):
     def test_identity_names_version_and_build(self):
         ident = lifecycle.identity()
         version = json.loads((ROOT / "app.json").read_text())["version"]
-        self.assertIn(f"v={version} build={version}-", ident)
+        # a release build (<version>-<date>.<n>) or a dev build between releases (<version>+dev.<date>.<n>)
+        self.assertRegex(ident, rf"v={re.escape(version)} build={re.escape(version)}(-|\+dev\.)\d{{8}}\.\d+")
 
 
 class ClientLogRouteTests(HttpBase):

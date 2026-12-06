@@ -63,6 +63,7 @@ class Turn:
     final: bool = False       # provider said the transcript is complete (Grok `completed`)
     relayed: bool = False
     last_chunk: float = 0.0
+    item_id: str = ""         # provider item id (Grok); later events for the same item update THIS turn, never a new one
 
 
 @dataclass
@@ -73,7 +74,25 @@ class Turns:
     turns: list[Turn] = field(default_factory=list)
     _next: int = 1
 
-    def on_user_text(self, text: str, *, cumulative: bool = False, final: bool = False) -> Turn:
+    def on_user_text(self, text: str, *, cumulative: bool = False, final: bool = False, item_id: str = "") -> Turn:
+        if item_id:
+            known = next((t for t in reversed(self.turns) if t.item_id == item_id), None)
+            if known is not None:
+                # Same utterance again: a later `updated`, a correction, or a repeated `completed`. Update the text
+                # only while nothing was sent and the final text is not yet in; never open a second turn for it.
+                if not known.relayed and not (known.final and not final):
+                    known.text = text
+                    known.last_chunk = self.clock()
+                    known.final = known.final or final
+                return known
+            cur = Turn(self._next, item_id=item_id)
+            self._next += 1
+            self.turns.append(cur)
+            del self.turns[:-KEEP_TURNS]
+            cur.text = text
+            cur.last_chunk = self.clock()
+            cur.final = final
+            return cur
         cur = self.turns[-1] if self.turns else None
         gap = cur is not None and cur.last_chunk and self.clock() - cur.last_chunk > GAP_NEW_TURN_SECONDS
         fresh = cur is None or cur.sealed or cur.final or cur.relayed or gap

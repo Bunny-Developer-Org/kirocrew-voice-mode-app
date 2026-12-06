@@ -472,8 +472,9 @@ class VoiceSession:
                     self._last_activity = self._clock()
                     self.last_line = (("You: " if ev.role == "user" else "Voice: ") + ev.text.strip())[-120:]
                     if ev.role == "user" and self._turns is not None:
-                        self._turns.on_user_text(ev.text, cumulative=ev.cumulative, final=ev.final)
-                    await self._page.send_json({"t": "transcript", "role": ev.role, "text": ev.text, "final": ev.final, "cumulative": ev.cumulative})
+                        self._turns.on_user_text(ev.text, cumulative=ev.cumulative, final=ev.final, item_id=ev.item_id)
+                    await self._page.send_json({"t": "transcript", "role": ev.role, "text": ev.text, "final": ev.final,
+                                                "cumulative": ev.cumulative, "itemId": ev.item_id})
                 elif isinstance(ev, Interrupted):
                     self._speaking = False
                     await self.refresh_chip()

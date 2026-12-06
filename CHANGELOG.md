@@ -2,6 +2,14 @@
 
 All notable changes to Voice Mode are documented in this file. The format follows the KiroCrew changelog: one `## [X.Y.Z] - YYYY-MM-DD` section per release, newest first, with `###` groups under it. `RELEASING.md` describes how a release is cut.
 
+## [Unreleased]
+
+### Fixes
+
+- **Grok transcript lines**: each Grok utterance now shows as one "You:" line that updates in place until its final text. Partial lines ("Uh, what's" before "Uh, what's your name?") and exact repeats ("Um, alright." twice) no longer appear. Lines are keyed by Grok's `item_id`; a late `updated` after `completed`, or a repeated `completed`, changes nothing.
+- **No partial or duplicate relays with Grok**: the relay keys turns by the same `item_id`, so the session gets one message per utterance with the final text. A repeated transcript for an utterance that was already sent is never sent again.
+- **Provider choice is saved**: picking Gemini or Grok on the Talk tab now saves it as the default provider, so the Settings tab and the Talk chip use the same value after you leave and come back. The key-less test tone stays a one-off choice and is labelled "not saved". The Talk tab keeps its provider select when the chosen provider has no key, so you can switch back.
+
 ## [0.1.2] - 2026-12-06
 
 Problems can be reported on GitHub with a redacted diagnostics bundle the app builds for you, and the logs no longer risk keeping secrets or personal data.
