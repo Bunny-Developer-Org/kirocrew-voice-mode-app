@@ -201,10 +201,15 @@ class GrokProvider(Provider):
             if isinstance(text, str) and text:
                 return [Transcript("user", text, final=t.endswith("completed"), cumulative=True)]
         elif t == "response.function_call_arguments.done":
-            try:
-                args = json.loads(msg.get("arguments") or "{}")
-            except ValueError:
-                args = {}
+            raw_args = msg.get("arguments")
+            if isinstance(raw_args, str):
+                try:
+                    args = json.loads(raw_args or "{}")
+                except ValueError:
+                    args = {}
+            else:
+                # A non-string arguments field must not raise TypeError and kill the event stream.
+                args = raw_args if isinstance(raw_args, dict) else {}
             call_id = str(msg.get("call_id", ""))
             self._outstanding.add(call_id)
             return [ToolCall(call_id, str(msg.get("name", "")), args if isinstance(args, dict) else {})]
