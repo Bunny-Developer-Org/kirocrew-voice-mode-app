@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an improvement to Voice Mode.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      placeholder: When I talk to a session I want to ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider it concerns
+      options:
+        - Any
+        - Gemini 4 Live
+        - Grok Voice 3.0

@@ -1,7 +1,7 @@
 {
   "name": "voice-mode",
-  "version": "0.1.1",
-  "displayName": "Voice Mode (spike)",
+  "version": "0.1.2",
+  "displayName": "Voice Mode",
   "description": "Talk to a realtime voice model that reads and steers your sessions.",
   "author": "pawel",
   "license": "MIT",

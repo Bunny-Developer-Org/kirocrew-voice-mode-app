@@ -4,9 +4,9 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.1.1-20261206.1'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.1-20261206.1'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.1-20261206.1'
+import { apiBase } from './voice-client.mjs?v=0.1.2-20261206.1'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2-20261206.1'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2-20261206.1'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', test: 'Test tone' }
@@ -213,7 +213,48 @@ export function Settings({ api, settings, reload }) {
 
     h(Section, { title: 'Diagnostics', sub: 'Checks the backend, gateway token and provider reachability without sending audio.' },
       h('div', { className: 'vm-ctl' }, h('button', { type: 'button', className: 'vm-btn', onClick: runDiag }, 'Run diagnostics (plan step 1)')),
-      diag && h('pre', { className: 'vm-pre' }, JSON.stringify(diag, null, 2))))
+      diag && h('pre', { className: 'vm-pre' }, JSON.stringify(diag, null, 2)),
+      h(BugReport, { api })))
+}
+
+// Bug report helpers: the redacted bundle (owner-only route) can be copied or downloaded; the log path is shown.
+export const NEW_ISSUE_URL = 'https://github.com/pawelgradziel/kirocrew-voice-mode-app/issues/new/choose'
+
+export async function fetchBundle(api) {
+  const b = await api.get(`${apiBase}/diagnostics`)
+  if (!b || typeof b.text !== 'string') throw new Error('diagnostics: unexpected response')
+  return b
+}
+
+export function downloadText(text, name = 'voice-mode-diagnostics.txt', doc = globalThis.document, urlApi = globalThis.URL) {
+  const url = urlApi.createObjectURL(new Blob([text], { type: 'text/plain' }))
+  const a = doc.createElement('a')
+  a.href = url; a.download = name
+  doc.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => urlApi.revokeObjectURL(url), 1000)
+}
+
+function BugReport({ api }) {
+  const [msg, setMsg] = useState('')
+  const [path, setPath] = useState(null)
+  const run = (fn) => async () => {
+    try { setMsg(await fn(await fetchBundle(api))) } catch (e) { setMsg('Could not build the bundle: ' + errText(e).slice(0, 160)) }
+  }
+  const copy = run(async (b) => { await navigator.clipboard.writeText(b.text); return 'Copied. Paste it into the bug report form.' })
+  const save = run(async (b) => { downloadText(b.text); return 'Downloaded voice-mode-diagnostics.txt.' })
+  const where = run(async (b) => { setPath(b); return '' })
+  return h('div', { style: { marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border, rgba(128,128,128,.25))' } },
+    h('div', { className: 'vm-lbl', style: { fontSize: 13, fontWeight: 500, marginBottom: 4 } }, 'Report a problem'),
+    h('p', { className: 'vm-sub' }, 'The bundle has versions, OS, non-secret settings and recent log lines, redacted: no API keys, tokens, transcripts, session titles, e-mail addresses or your user name. Review it before posting.'),
+    h('div', { className: 'vm-ctl' },
+      h('button', { type: 'button', className: 'vm-btn', onClick: copy }, 'Copy diagnostics for a bug report'),
+      h('button', { type: 'button', className: 'vm-btn', onClick: save }, 'Download .txt'),
+      h('button', { type: 'button', className: 'vm-btn', onClick: where }, 'Show log location'),
+      h('a', { className: 'vm-btn', href: NEW_ISSUE_URL, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none' } }, 'Report a bug')),
+    msg && h('div', { role: 'status', className: 'vm-saved', style: { marginTop: 6 } }, msg),
+    path && h('div', { style: { marginTop: 6, fontSize: 12 } }, 'Log file: ',
+      h('code', { style: { userSelect: 'all', wordBreak: 'break-all' } }, path.logPath),
+      h('div', { className: 'vm-help', style: { marginTop: 2 } }, 'Shared as ' + path.logPathShort + ' in the bundle.')))
 }
 
 // -- usage (estimate) --------------------------------------------------------------------------------------------

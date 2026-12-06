@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in Voice Mode does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste API keys, tokens or anything private.** The diagnostics bundle from
+        Voice Mode > Settings > Diagnostics > "Copy diagnostics for a bug report" is already redacted; please read it
+        once before pasting.
+  - type: input
+    id: kirocrew_version
+    attributes:
+      label: KiroCrew version
+      description: Settings > About in the dashboard (also in the bundle, line `kirocrew:`).
+      placeholder: 0.15.0-rc.4
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Voice Mode version and build
+      description: From the bundle, line `app:` (for example `v=0.1.2 build=0.1.2-20261206.1`).
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Voice provider
+      options:
+        - Gemini 4 Live
+        - Grok Voice 3.0
+        - Test tone
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.4 (arm64)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a session
+        2. Click Talk
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include the exact error text (chip tooltip, Voice panel, or the red card).
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics bundle
+      description: |
+        Paste the redacted bundle here. Do NOT paste API keys, the contents of secrets/keys.json, or transcripts.
+      render: text
+  - type: checkboxes
+    id: no_secrets
+    attributes:
+      label: Privacy check
+      options:
+        - label: I checked that this report contains no API keys, tokens or personal data.
+          required: true

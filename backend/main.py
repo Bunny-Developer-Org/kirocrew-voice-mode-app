@@ -10,6 +10,7 @@ Routes
   DELETE /api/settings/keys/{p}      signed + owner-session
   GET  /api/status                   signed; session-control chip state
   POST /api/clientlog                signed; page diagnostics line into backend.log (capped, rate-limited)
+  GET  /api/diagnostics              signed + owner-session; redacted bug-report bundle and the log file path
   GET  /ws                           loopback WebSocket: Origin + ticket (no proxy signature possible)
 
 Run by the gateway: ``python backend/main.py`` with env PORT, KIROCREW_PROXY_SECRET,
@@ -32,7 +33,7 @@ if __package__ in (None, ""):  # started as ``python backend/main.py``
 from aiohttp import WSMsgType, web
 
 from backend import auth
-from backend import lifecycle
+from backend import diagnostics, lifecycle, redaction
 from backend.gateway import GatewayClient, slot_key
 from backend.providers.base import Provider, websockets_connector
 from backend.providers.gemini import GeminiProvider
@@ -95,6 +96,7 @@ class Ctx:
         self.transport = transport
         self.tickets = auth.TicketStore()
         self.client_rate = lifecycle.RateLimit()
+        self.redact = redaction.Redactor(redaction.default_secrets(self.settings))
         self.ws_open = False  # one page socket (one vendor session) per backend
         self.ws_conn: web.WebSocketResponse | None = None
         self.ws_lock = asyncio.Lock()  # serialize the claim so two simultaneous connects cannot both open
@@ -361,6 +363,14 @@ async def clientlog(request: web.Request) -> web.Response:
     return _json({"ok": True})
 
 
+async def diagnostics_route(request: web.Request) -> web.Response:
+    """Owner-only: the redacted bundle the Settings page copies or downloads, plus where backend.log lives."""
+    ctx: Ctx = request.app[CTX_KEY]
+    await guard(request, ctx, owner=True)
+    data = await asyncio.to_thread(diagnostics.bundle, ctx.settings, ctx.redact)
+    return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+
 async def _on_startup(app: web.Application) -> None:
     log.info("lifecycle: start pid=%s %s", os.getpid(), lifecycle.identity())
 
@@ -387,6 +397,7 @@ def make_app(ctx: Ctx | None = None) -> web.Application:
         web.get("/api/status", status),
         web.get("/api/usage", usage_route),
         web.post("/api/clientlog", clientlog),
+        web.get("/api/diagnostics", diagnostics_route),
         web.get("/ws", ws_endpoint),
     ])
     app.on_startup.append(_on_startup)
@@ -424,7 +435,8 @@ def _install_crash_logging() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # Every line that reaches backend.log (this process's stderr) goes through the redactor.
+    redaction.install(redaction.Redactor(redaction.default_secrets(Settings())))
     ctx = Ctx()
     if not ctx.port or not ctx.secret:
         log.error("PORT or KIROCREW_PROXY_SECRET missing; refusing to start")

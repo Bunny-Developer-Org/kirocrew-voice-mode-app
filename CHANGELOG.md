@@ -2,6 +2,24 @@
 
 All notable changes to Voice Mode are documented in this file. The format follows the KiroCrew changelog: one `## [X.Y.Z] - YYYY-MM-DD` section per release, newest first, with `###` groups under it. `RELEASING.md` describes how a release is cut.
 
+## [0.1.2] - 2026-12-06
+
+Problems can be reported on GitHub with a redacted diagnostics bundle the app builds for you, and the logs no longer risk keeping secrets or personal data.
+
+### Diagnostics
+
+- **Bug report bundle**: Settings > Diagnostics has Copy diagnostics for a bug report, Download .txt, Show log location and a Report a bug link. The bundle holds the app version and build, KiroCrew version, OS, provider, non-secret settings, whether each key is set, and the last 300 log lines plus notable lines, all redacted. It is served by a new owner-only route, `GET /api/diagnostics`.
+- **Log redaction**: every line in `data/logs/backend.log` passes a central redaction filter: the formatter, Python warnings and raw stderr. The filter removes saved API key values, key and token shapes, Authorization and cookie values, tickets and nonces, e-mail addresses, non-loopback IPs and user names in home paths. Error classes, status codes, close codes, timings, state changes and build ids stay.
+
+### GitHub
+
+- **Issue templates**: bug report and feature request forms. The bug form asks for the versions, provider, OS, steps, expected and actual behaviour, and the bundle, with a warning not to paste keys. Blank issues stay allowed.
+
+### Other
+
+- The app is now called **Voice Mode** (it was "Voice Mode (spike)") in the dashboard and on its page.
+- README has a short Troubleshooting & logs section.
+
 ## [0.1.1] - 2026-12-06
 
 Settings pick languages and audio devices by name, and the voice list follows the provider you chose.
