@@ -113,16 +113,16 @@ class ManifestStaticTests(unittest.TestCase):
     def test_relay_lines_and_confirm_setting_in_the_ui(self):
         store = (ROOT / "ui" / "dist" / "voice-store.mjs").read_text()
         ui = (ROOT / "ui" / "dist" / "voice-ui.mjs").read_text()
-        page = (ROOT / "ui" / "dist" / "index.mjs").read_text()
+        page = (ROOT / "ui" / "dist" / "settings.mjs").read_text()
         self.assertIn("case 'relayed'", store)
         self.assertIn("Sent to session: ", ui)
         self.assertIn("Your words, to: ", ui)
         self.assertIn("confirmBeforeSending", page)
 
     def test_settings_page_has_allow_other_sessions_default_off_and_tab_param(self):
-        src = (ROOT / "ui" / "dist" / "index.mjs").read_text()
+        src = (ROOT / "ui" / "dist" / "settings.mjs").read_text()
         self.assertIn("allowOtherSessions", src)
-        self.assertIn("get('tab') === 'settings'", src)
+        self.assertIn("get('tab') === 'settings'", (ROOT / "ui" / "dist" / "index.mjs").read_text())
 
     def test_confirm_requires_a_trusted_click(self):
         src = (ROOT / "ui" / "dist" / "voice-client.mjs").read_text()

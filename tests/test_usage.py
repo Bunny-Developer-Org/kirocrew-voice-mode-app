@@ -254,7 +254,7 @@ class UsageRouteTests(unittest.IsolatedAsyncioTestCase):
 
 class UiStaticTests(unittest.TestCase):
     def test_settings_shows_estimates_with_tooltip_and_price_unknown(self):
-        src = (Path(__file__).resolve().parent.parent / "ui" / "dist" / "index.mjs").read_text()
+        src = (Path(__file__).resolve().parent.parent / "ui" / "dist" / "settings.mjs").read_text()
         for needle in ("Usage per model (estimate)", "price unknown", "estimate`", "title: u.tooltip", "u.pricesStale",
                        "${apiBase}/usage", "tokens n/a, billed per minute"):
             self.assertIn(needle, src, needle)
