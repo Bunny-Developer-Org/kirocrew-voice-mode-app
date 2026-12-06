@@ -4,6 +4,14 @@ A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You 
 
 > **Status: early release.** Version 0.1.2, with fixes under [Unreleased](CHANGELOG.md). See [Status](#status) for what has been verified live and what has not.
 
+## Demo video
+
+[![Voice Mode demo video, click to play](docs/media/voice-mode-promo-poster.png)](docs/media/voice-mode-promo.mp4)
+
+[Watch the 35-second demo (MP4, 3.2 MB)](docs/media/voice-mode-promo.mp4). GitHub plays it in its file viewer; it does not play inline in the README.
+
+*Not a live recording. The session shots are privacy-edited captures of the real KiroCrew UI (the folder path is blurred), the provider and title cards are drawn, and the spoken lines are Gemini Live and Grok Voice model voices reading a script.*
+
 ## How it looks
 
 The Talk button in a KiroCrew session window, in three states:

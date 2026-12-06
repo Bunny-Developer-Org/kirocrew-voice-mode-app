@@ -25,6 +25,10 @@ All notable changes to Voice Mode are documented in this file. The format follow
 - **No partial or duplicate relays with Grok**: the relay keys turns by the same `item_id`, so the session gets one message per utterance with the final text. A repeated transcript for an utterance that was already sent is never sent again.
 - **Provider choice is saved**: picking Gemini or Grok on the Talk tab now saves it as the default provider, so the Settings tab and the Talk chip use the same value after you leave and come back. The key-less test tone stays a one-off choice and is labelled "not saved". The Talk tab keeps its provider select when the chosen provider has no key, so you can switch back.
 
+### Documentation
+
+- **Demo video in the README**: a 35-second promo (`docs/media/voice-mode-promo.mp4`, 3.2 MB) with a poster image linking to it. Session shots are privacy-edited captures of the real KiroCrew UI, the title cards are drawn, and the voices are Gemini Live and Grok Voice model voices. It is not a live recording.
+
 ## [0.1.2] - 2026-12-06
 
 Problems can be reported on GitHub with a redacted diagnostics bundle the app builds for you, and the logs no longer risk keeping secrets or personal data.
