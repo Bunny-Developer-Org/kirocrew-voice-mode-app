@@ -4,9 +4,9 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.1'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.1'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.1'
+import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.2'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.2'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.2'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', test: 'Test tone' }
@@ -96,9 +96,15 @@ export const CSS = `
 .vm-in.sm{width:90px}.vm-in.md{width:180px}.vm-in.key{flex:1 1 200px;font-family:ui-monospace,monospace}
 .vm-in:focus-visible,.vm-sel:focus-visible,.vm-btn:focus-visible,.vm-chk:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
 .vm-btn{background:transparent;color:var(--text,inherit);border:1px solid var(--border,rgba(128,128,128,.5));border-radius:var(--radius-md,6px);padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
-.vm-btn:hover:not(:disabled){background:var(--bg-hover,rgba(128,128,128,.15))}
+.vm-btn:hover:not(:disabled){background:var(--bg-hover,rgba(128,128,128,.15));color:var(--text,inherit)}
+.vm-btn:active:not(:disabled){background:var(--bg-hover,rgba(128,128,128,.22))}
 .vm-btn:disabled{opacity:.5;cursor:default}
 .vm-btn.primary{background:var(--accent,currentColor);color:var(--accent-fg,#fff);border-color:transparent}
+.vm-btn.primary:hover:not(:disabled),.vm-btn.primary:active:not(:disabled),.vm-btn.primary:focus-visible{background:var(--accent,currentColor);color:var(--accent-fg,#fff);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent-fg,#fff) 35%,transparent)}
+.vm-gs{border-color:var(--accent,currentColor)}
+.vm-gs ol{margin:4px 0 0;padding-left:20px;font-size:13px;line-height:1.6}
+.vm-link{background:none;border:0;padding:0;color:var(--accent,inherit);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
+.vm-link:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
 .vm-btn.danger{color:var(--danger,#c33)}
 .vm-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid currentColor}
 .vm-badge.ok{color:var(--ok,#16a34a)}.vm-badge.off{color:var(--muted,inherit)}.vm-badge.warn{color:var(--warn,#a16207)}
@@ -152,8 +158,29 @@ function KeyField({ id, label, provider, info, onSave, onRemove }) {
     set && h('button', { type: 'button', className: 'vm-btn danger', onClick: () => onRemove(provider) }, 'Remove'))
 }
 
+export const hasAnyKey = (keys) => !!keys && Object.values(keys).some((k) => k && k.set)
+export const GETTING_STARTED = [
+  'Add a Gemini or Grok API key below.',
+  'Pick the provider and your languages.',
+  'Open any chat session and click Talk in the bar under the message box. What you say goes to that session as your message.',
+]
+
+// Shown in full until a key is saved; after that one line with a "Show getting started" link.
+export function GettingStarted({ keys, open, onToggle }) {
+  const expanded = !hasAnyKey(keys) || open
+  if (!expanded) {
+    return h('div', { className: 'vm-sub', style: { margin: 0 } }, 'To talk to a session, click Talk in its composer bar. ',
+      h('button', { type: 'button', className: 'vm-link', onClick: () => onToggle(true) }, 'Show getting started'))
+  }
+  return h('section', { className: 'vm-card vm-gs', 'aria-label': 'Getting started' },
+    h('h3', null, 'Getting started'),
+    h('ol', null, GETTING_STARTED.map((s, i) => h('li', { key: i }, s))),
+    hasAnyKey(keys) && h('button', { type: 'button', className: 'vm-link', style: { marginTop: 6 }, onClick: () => onToggle(false) }, 'Hide'))
+}
+
 export function Settings({ api, settings, reload }) {
   const uid = useId().replace(/:/g, '')
+  const [gsOpen, setGsOpen] = useState(false)
   const [err, setErr] = useState('')
   const [saved, setSaved] = useState('')
   const [diag, setDiag] = useState(null)
@@ -180,6 +207,7 @@ export function Settings({ api, settings, reload }) {
     h('style', null, CSS),
     err && h('div', { role: 'alert', className: 'vm-msg err' }, err),
     h('div', { role: 'status', 'aria-live': 'polite', className: 'vm-saved' }, saved),
+    h(GettingStarted, { keys: settings.keys, open: gsOpen, onToggle: setGsOpen }),
 
     h(Section, { title: 'Provider and keys', sub: 'Audio and session excerpts are sent to the selected provider (Google or xAI) while voice is active.' },
       h(Field, { label: 'Default provider', htmlFor: id('provider'), help: 'Used when Talk starts without a choice.' }, sel('provider', [['gemini', 'Gemini 4 Live'], ['grok', 'Grok Voice 3.0']])),

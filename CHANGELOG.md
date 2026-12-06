@@ -4,7 +4,14 @@ All notable changes to Voice Mode are documented in this file. The format follow
 
 ## [Unreleased]
 
+### Settings
+
+- **Settings is the main page**: the Voice Mode app page now opens on Settings. Until an API key is saved, Settings starts with a short Getting started list: add a key, pick provider and languages, then click Talk in a session's composer bar. After a key is saved it collapses to one line with a "Show getting started" link.
+- **Test voice tab**: the old Talk tab is now "Test voice", second. It opens with a line saying it only tries your key and microphone, and that the voice there is not connected to a session. Its mic, time-to-first-audio and today's-minutes readouts stay. `?tab=test` opens it (the old `?tab=talk` still works).
+
 ### Fixes
+
+- **Readable buttons on hover**: the selected tab and other primary buttons kept white text on the pale hover background, because the generic `.vm-btn:hover` rule outranked `.vm-btn.primary`. Primary buttons now keep the theme's accent background and accent text on hover, press and focus, with a light inner ring as the hover cue. Other buttons get the subtle hover surface with the normal text colour.
 
 - **Grok transcript lines**: each Grok utterance now shows as one "You:" line that updates in place until its final text. Partial lines ("Uh, what's" before "Uh, what's your name?") and exact repeats ("Um, alright." twice) no longer appear. Lines are keyed by Grok's `item_id`; a late `updated` after `completed`, or a repeated `completed`, changes nothing.
 - **No partial or duplicate relays with Grok**: the relay keys turns by the same `item_id`, so the session gets one message per utterance with the final text. A repeated transcript for an utterance that was already sent is never sent again.

@@ -102,6 +102,7 @@ Open the app's Settings page in the dashboard.
 
 ## Usage
 
+0. Open the Voice Mode app page. It opens on **Settings**, with a short Getting started list until a key is saved: add a Gemini or Grok key, then pick the provider and your languages. The **Test voice** tab tries your key and microphone. The voice there is not connected to a session and answers on its own.
 1. Open a KiroCrew session and click **Talk** in the composer, or open the **Voice** panel tab.
 2. Speak. Your utterance is transcribed and sent to the session as the prompt.
 3. The voice model gives a short spoken summary and announces when the turn finishes, when an approval is waiting, or on error. Approve in the dashboard yourself.

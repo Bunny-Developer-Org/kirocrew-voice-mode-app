@@ -122,7 +122,8 @@ class ManifestStaticTests(unittest.TestCase):
     def test_settings_page_has_allow_other_sessions_default_off_and_tab_param(self):
         src = (ROOT / "ui" / "dist" / "settings.mjs").read_text()
         self.assertIn("allowOtherSessions", src)
-        self.assertIn("get('tab') === 'settings'", (ROOT / "ui" / "dist" / "index.mjs").read_text())
+        # Settings is the default tab; ?tab=test opens the test page (behaviour checked in tests/onboarding_check.mjs)
+        self.assertIn("initialTab(window.location.search)", (ROOT / "ui" / "dist" / "index.mjs").read_text())
 
     def test_confirm_requires_a_trusted_click(self):
         src = (ROOT / "ui" / "dist" / "voice-client.mjs").read_text()
