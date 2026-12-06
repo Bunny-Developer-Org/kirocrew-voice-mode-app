@@ -15,10 +15,17 @@ Problems can be reported on GitHub with a redacted diagnostics bundle the app bu
 
 - **Issue templates**: bug report and feature request forms. The bug form asks for the versions, provider, OS, steps, expected and actual behaviour, and the bundle, with a warning not to paste keys. Blank issues stay allowed.
 
+### Store listing
+
+- **Discover metadata**: the app description starts with a one-sentence summary, and the listing has tags, highlights, real Talk screenshots and a 1200x675 hero image in light and dark.
+- The README credits Kiro (kiro.dev).
+
 ### Other
 
 - The app is now called **Voice Mode** (it was "Voice Mode (spike)") in the dashboard and on its page.
 - README has a short Troubleshooting & logs section.
+- **CI**: the offline suite runs on Ubuntu and macOS together with readiness tests, ruff and actionlint. CodeQL and Dependabot are enabled, and GitHub Actions are pinned by commit SHA. A `v*` tag runs the same checks before `release.yml` creates the GitHub release.
+- The git history was rewritten once to use a single author identity, so commit SHAs differ from earlier clones.
 
 ## [0.1.1] - 2026-12-06
 
