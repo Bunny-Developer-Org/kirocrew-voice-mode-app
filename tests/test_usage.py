@@ -11,13 +11,12 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from backend import main, pricing, usage
 from backend import voice_session as vs
-from backend.providers import base as pb
 from backend.providers.gemini import GeminiProvider
 from backend.providers.grok import GrokProvider
 from backend.settings import Settings
 from tests.fakes import FakeConnector, FakeGateway, FakePage, FakeSocket, slot
 from tests.test_http import GW, SECRET, signed
-from tests.test_voice_session import KEY, ScriptedProvider, settle
+from tests.test_voice_session import KEY, ScriptedProvider
 
 GEM = "gemini/gemini-4-live"
 GROK = "grok/grok-voice-3.0"

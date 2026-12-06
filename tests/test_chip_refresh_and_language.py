@@ -1,6 +1,5 @@
 """Chip refresh evidence in backend.log, and the Gemini input-transcription language hint."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +12,7 @@ from backend.providers.gemini import GeminiProvider
 from backend.settings import Settings, SettingsError
 from tests.fakes import FakeConnector, FakeGateway, FakePage, FakeSocket, slot
 from tests.test_http import GW, SECRET, signed
-from tests.test_voice_session import KEY, ScriptedProvider, settle
+from tests.test_voice_session import KEY, ScriptedProvider
 
 
 class StatusReadLogTests(unittest.IsolatedAsyncioTestCase):

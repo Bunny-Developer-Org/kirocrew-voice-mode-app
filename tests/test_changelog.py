@@ -1,7 +1,6 @@
 """A release needs a finished CHANGELOG section for the app.json version (the format KiroCrew's own CHANGELOG uses)."""
 
 import json
-import re
 import sys
 import unittest
 from pathlib import Path

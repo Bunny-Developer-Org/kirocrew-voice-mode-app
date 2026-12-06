@@ -1,6 +1,5 @@
 """A failed start must explain itself (page, chip tooltip and backend.log), without secrets."""
 
-import asyncio
 import tempfile
 import unittest
 from pathlib import Path

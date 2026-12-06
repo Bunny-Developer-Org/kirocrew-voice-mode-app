@@ -315,7 +315,7 @@ class WebSocketTests(HttpBase):
                 await self.connect(t)
 
     async def test_expired_ticket_refused(self):
-        t = await self.ticket()
+        await self.ticket()
         self.ctx.tickets._ttl = -1
         # re-mint with the shortened ttl: the stored expiry is already in the past
         t2 = self.ctx.tickets.mint()

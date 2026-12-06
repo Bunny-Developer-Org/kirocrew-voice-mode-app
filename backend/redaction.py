@@ -85,7 +85,7 @@ def default_secrets(settings: object | None) -> Callable[[], list[str]]:
     def read() -> list[str]:
         vals = [os.environ.get("KIROCREW_PROXY_SECRET", ""), os.environ.get("KIROCREW_GATEWAY_ORIGIN_PROOF", "")]
         if settings is not None:
-            vals += list(getattr(settings, "_read_keys")().values())
+            vals += list(settings._read_keys().values())
         return vals
     return read
 

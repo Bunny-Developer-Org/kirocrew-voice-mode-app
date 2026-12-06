@@ -7,7 +7,7 @@ Voice Mode releases the way KiroCrew does: one shared `CHANGELOG.md` with `## [X
 - `app.json` `version` is `MAJOR.MINOR.PATCH`. KiroCrew's updater compares only this field, so a release that should reach installed copies must raise it.
 - The tag is `v` plus that version, for example `v0.1.2`.
 - A change to `ui/dist` needs a new version: `tools/stamp_build.py` refuses to re-stamp the same version after the UI hash changed.
-- The release is gated by CI. `.github/workflows/ci.yml` runs on every push to master and every pull request. `.github/workflows/release.yml` runs on a `v*` tag, runs the same test job first, and creates the GitHub release only if it passes, using the changelog section as the notes. Only the release job has `contents: write`.
+- The release is gated by CI. `.github/workflows/ci.yml` runs on every push to master and every pull request. `.github/workflows/release.yml` runs on a `v*` tag, runs the same CI workflow first (offline suite on ubuntu and macOS, readiness checks, ruff, actionlint), and creates the GitHub release only if it passes, using the changelog section as the notes. Only the release job has `contents: write`. Actions are pinned by commit SHA (Dependabot proposes bumps). `codeql.yml` runs separately on push, pull requests and weekly, and does not gate the release. CI dependencies are in `tests/requirements.txt`.
 - The offline suite skips the tests that need the installed KiroCrew platform (`VOICE_MODE_PARITY=1`). Run those locally before a release: `VOICE_MODE_PARITY=1 /path/to/kirocrew-python -m unittest discover -s tests`.
 
 ## Steps

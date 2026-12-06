@@ -12,7 +12,7 @@ from pathlib import Path
 from backend import diagnostics, redaction
 from backend.settings import Settings
 from tests import test_relay as tr
-from tests.fakes import FakeGateway, slot
+from tests.fakes import slot
 from tests.test_http import HttpBase, signed
 
 SHAPED_KEY = "AIzaSyFAKEKEY0123456789abcdefghijkl"
@@ -82,7 +82,7 @@ class RedactorTests(unittest.TestCase):
             except ValueError:
                 logging.getLogger("voice-mode").exception("crash")
             import warnings
-            warnings.warn(f"odd path {HOME}")
+            warnings.warn(f"odd path {HOME}", stacklevel=1)
         finally:
             out = cap.close()
         self.assertIn("Traceback", out)
@@ -110,7 +110,7 @@ class BundleTests(unittest.TestCase):
         logs.mkdir()
         # an OLD, unredacted backend.log (written before 0.1.2 or by the gateway)
         (logs / "backend.log").write_text("\n".join([
-            f"2026-12-06 10:00:00 voice-mode INFO lifecycle: start pid=1 v=0.1.1 build=x",
+            "2026-12-06 10:00:00 voice-mode INFO lifecycle: start pid=1 v=0.1.1 build=x",
             f"Traceback (most recent call last):\n  File \"{HOME}/backend/main.py\", line 3",
             f"ERROR key {SHAPED_KEY} and {PLAIN_KEY} from jane@example.com at 192.168.1.237",
             *[f"line {i}" for i in range(400)],

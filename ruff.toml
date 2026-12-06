@@ -1,0 +1,6 @@
+# Lint only: errors (E9), pyflakes (F) and bugbear (B). No line-length rule and no formatter yet.
+target-version = "py312"
+extend-exclude = ["ui"]
+
+[lint]
+select = ["E9", "F", "B"]
