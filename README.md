@@ -1,8 +1,8 @@
 # Voice Mode for KiroCrew
 
-A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live or Grok Voice). Your words are relayed to the current session as the prompt, and the voice model speaks short summaries of what the session does.
+A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live or Grok Voice). Your words are relayed to the current session as a prompt, cleaned up first, and the voice model speaks short summaries of what the session does.
 
-> **Status: early release.** Version 0.1.2, with fixes under [Unreleased](CHANGELOG.md). See [Status](#status) for what has been verified live and what has not.
+> **Status: early release.** Version 0.2.0 (see the [changelog](CHANGELOG.md)). See [Status](#status) for what has been verified live and what has not.
 
 ## Demo video
 
@@ -11,6 +11,15 @@ A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You 
 [Watch the 35-second demo (MP4, 3.2 MB)](docs/media/voice-mode-promo.mp4). GitHub plays it in its file viewer; it does not play inline in the README.
 
 *Not a live recording. The session shots are privacy-edited captures of the real KiroCrew UI (the folder path is blurred), the provider and title cards are drawn, and the spoken lines are Gemini Live and Grok Voice model voices reading a script.*
+
+## More than "talk to your sessions"
+
+Click Talk in a session's composer bar and speak. Two things set Voice Mode apart:
+
+1. **Your words become a clear prompt.** What you say is rewritten on the fly before it reaches the session. Fillers ("uhm", "eee"), false starts and greetings are removed, an obvious mishearing is fixed when the intended word is certain, and your meaning, names, paths, numbers and language are kept. **Improve my prompts** is on by default. If the rewrite fails or takes longer than 2.5 s, your exact words are sent instead. The Voice panel shows what was sent ("Sent as: ..." or "(sent as spoken)").
+2. **Short spoken summaries, not read-outs.** When the session's agent finishes, needs an approval, or fails, Voice does not read the output aloud. It says one or two short sentences with what matters (one short sentence for an approval or an error).
+
+*Not yet tested against live Gemini or Grok:* the rewrite and the spoken summaries are read from the code and prompts (`backend/prompt_cleanup.py`, `backend/voice_session.py`). The models' actual wording has not been checked live. See [Status](#status).
 
 ## How it looks
 

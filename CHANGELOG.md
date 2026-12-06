@@ -4,6 +4,8 @@ All notable changes to Voice Mode are documented in this file. The format follow
 
 ## [Unreleased]
 
+- docs: README highlights prompt improvement and short spoken summaries near the top.
+
 ## [0.2.0] - 2026-12-06
 
 Voice Mode can now clean up your spoken words into a clear prompt before it sends them to the session, and Grok relays and the Settings page are more reliable.
