@@ -58,9 +58,9 @@ class PageDiagTests(unittest.IsolatedAsyncioTestCase):
                                 provider_factory=lambda name, **kw: ScriptedProvider(), tick_seconds=3600)
             with self.assertLogs("voice-mode", level="INFO") as cm:
                 await s.handle_text({"t": "diag", "qc": False, "refreshes": 0, "err": "No QueryClient set"})
-                await s.handle_text({"t": "diag", "qc": True, "refreshes": 3})
-            self.assertIn("chip diag: hostQueryClient=False refreshes=0 err=No QueryClient set", cm.output[0])
-            self.assertIn("chip diag: hostQueryClient=True refreshes=3", cm.output[1])
+                await s.handle_text({"t": "diag", "qc": True, "host": True, "refreshes": 3})
+            self.assertIn("chip diag: appQueryClient=False hostRefresh=False refreshes=0 err=No QueryClient set", cm.output[0])
+            self.assertIn("chip diag: appQueryClient=True hostRefresh=True refreshes=3", cm.output[1])
 
 
 class GeminiLanguageHintTests(unittest.IsolatedAsyncioTestCase):
@@ -118,3 +118,17 @@ class TranscriptionSettingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HostRefreshWiringTests(unittest.TestCase):
+    """The chip re-read path: the host only re-reads the status route through the popover's onClose (host client)."""
+
+    def test_session_control_hands_onclose_to_the_store_before_closing(self):
+        src = (Path(__file__).resolve().parent.parent / "ui" / "dist" / "session-control.mjs").read_text()
+        self.assertIn("store.setHostRefresh(props.onClose)", src)
+        self.assertLess(src.index("store.setHostRefresh(props.onClose)"), src.index("onClose() // close the host popover"))
+
+    def test_store_calls_host_refresh_on_every_chip_refresh(self):
+        src = (Path(__file__).resolve().parent.parent / "ui" / "dist" / "voice-store.mjs").read_text()
+        self.assertIn("if (!queryClient && !hostRefresh) return", src)
+        self.assertIn("try { hostRefresh() }", src)

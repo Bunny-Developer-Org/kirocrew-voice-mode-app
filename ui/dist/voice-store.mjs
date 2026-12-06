@@ -61,27 +61,42 @@ export function reduce(s, e) {
 
 let qcError = ''
 let refreshes = 0
+let hostRefresh = null
+// NOTE: useQueryClient() inside an app module returns the app's OWN client, not the host's: the host wraps every
+// non-builtin app module in a per-app QueryClientProvider (first-load-0 `rge`/`nge(appId, sessionKey)`). The chip
+// query lives in the host client, so invalidating ours never re-reads it (backend.log 2026-12-06: 22 refreshes,
+// zero /api/status reads). Kept only as a harmless second path.
 export function setQueryClient(qc, err) {
   if (qc && typeof qc.invalidateQueries === 'function') queryClient = qc
   else if (err) qcError = String(err).slice(0, 120)
 }
-export function chipDiag() { return { qc: !!queryClient, refreshes, err: qcError } }
+// The chip popover's `onClose` prop is the host's `() => { setOpenSessionControl(null); refreshSessionControlStatuses() }`
+// (main chunk `coe` / composer `onClose:()=>{xt(null),_t()}`), and refreshSessionControlStatuses invalidates the chip
+// status query on the HOST client. Calling it again later is the only app-reachable way to make the host re-read.
+// shortcut: it also closes whatever session-control popover is open at that moment (at most 2 controls exist);
+// replace with a supported SDK refresh call if the host ever ships one.
+export function setHostRefresh(fn) { if (typeof fn === 'function') hostRefresh = fn }
+export function chipDiag() { return { qc: !!queryClient, host: !!hostRefresh, refreshes, err: qcError } }
 
 // Ask the host to re-read the chip status (colour + detail). Throttled so a level change cannot flood the route.
 let chipTimer = null
 let chipLast = 0
 export function refreshChip() {
-  if (!queryClient) return
+  if (!queryClient && !hostRefresh) return
   const wait = Math.max(0, 250 - (Date.now() - chipLast))
   if (chipTimer) return
   chipTimer = setTimeout(() => {
     chipTimer = null
     chipLast = Date.now()
     refreshes += 1
-    try {
-      // refetchType 'all': re-read even when the host marks the chip query inactive between renders.
-      queryClient.invalidateQueries({ queryKey: CHIP_QUERY, refetchType: 'all' })
-    } catch (err) { qcError = String(err && err.message ? err.message : err).slice(0, 120) }
+    if (hostRefresh) {
+      try { hostRefresh() } catch (err) { qcError = String(err && err.message ? err.message : err).slice(0, 120) }
+    }
+    if (queryClient) {
+      try {
+        queryClient.invalidateQueries({ queryKey: CHIP_QUERY, refetchType: 'all' })
+      } catch (err) { qcError = String(err && err.message ? err.message : err).slice(0, 120) }
+    }
   }, wait)
 }
 

@@ -96,7 +96,20 @@ store.refreshChip(); store.refreshChip(); store.refreshChip()
 await new Promise((r) => setTimeout(r, 300))
 assert.equal(calls.length, 1, 'three refreshes inside the throttle window make one invalidation')
 assert.deepEqual(calls[0], { queryKey: ['session-control-status'], refetchType: 'all' })
-assert.deepEqual(store.chipDiag(), { qc: true, refreshes: 1, err: '' })
+assert.deepEqual(store.chipDiag(), { qc: true, host: false, refreshes: 1, err: '' })
+// the host re-reads the chip only through the popover's onClose (host client); the store keeps it and calls it
+let hostCalls = 0
+store.setHostRefresh(() => { hostCalls += 1 })
+store.setHostRefresh('not a function') // ignored
+store.refreshChip(); store.refreshChip()
+await new Promise((r) => setTimeout(r, 300))
+assert.equal(hostCalls, 1, 'coalesced into one host re-read')
+assert.equal(calls.length, 2, 'the app-client path still runs too')
+store.setHostRefresh(() => { throw new Error('host gone') })
+store.refreshChip()
+await new Promise((r) => setTimeout(r, 300))
+assert.equal(store.chipDiag().err, 'host gone', 'a throwing host callback is caught and reported')
+assert.equal(store.chipDiag().host, true)
 
 // chip start without a key goes to settings and never opens the mic
 let went = ''

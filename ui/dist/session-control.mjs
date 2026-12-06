@@ -5,8 +5,8 @@
 // option for a click handler without it. The chip's own look is the host's: icon + label + `detail` text, coloured
 // text-ok (green) for status `ok`, text-warn (amber) for `warn`, muted for `none`, accent while the popover is open.
 // Nearest option, used here: the click toggles the conversation and calls onClose() at once, rendering nothing,
-// so the popover never paints content; the chip colour/detail come from the backend status route, and this module
-// asks the host's react-query cache to re-read that route whenever the voice state changes.
+// so the popover never paints content; the chip colour/detail come from the backend status route. The host re-reads
+// that route only when this popover's onClose runs, so the store keeps onClose and calls it on every voice state change.
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAppApi, useNavigate, useNotify } from '@kirocrew/app-sdk'
@@ -27,6 +27,7 @@ export default function TalkToggle(props) {
 
   useEffect(() => {
     store.setQueryClient(queryClient, qcErr)
+    if (props && typeof props.onClose === 'function') store.setHostRefresh(props.onClose) // host chip re-read path
     const now = Date.now()
     if (now - lastToggle < 400) { onClose(); return }
     lastToggle = now
