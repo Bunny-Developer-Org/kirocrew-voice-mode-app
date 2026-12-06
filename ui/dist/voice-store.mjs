@@ -3,6 +3,7 @@
 // the owner clicks elsewhere. The mic is released on: Stop, backend `closed` (idle/cap/model request),
 // socket close, route (pathname) change, page hide, or a different session asking for the store.
 import { VoiceClient, apiBase } from './voice-client.mjs'
+import { playCue, cueDurationMs } from './cues.mjs'
 
 const NAV_POLL_MS = 1000
 const listeners = new Set()
@@ -13,6 +14,9 @@ let client = null
 let navTimer = null
 let startPath = ''
 let settingsCache = null
+let readyCued = false  // the start cue played for this conversation
+let cueEnded = false   // the end cue was handled for this conversation: at most one
+const CUE_TAIL_MS = 250
 let queryClient = null
 const CHIP_QUERY = ['session-control-status'] // the host's query key prefix for chip status (first-load-0 `i0`)
 
@@ -81,14 +85,35 @@ export function refreshChip() {
   }, wait)
 }
 
+const cuesOn = () => !settingsCache || !settingsCache.config || settingsCache.config.soundCues !== false
+
+// Start cue: when the backend says ready, once per conversation. The uplink is muted while it sounds (and a short
+// tail), so the mic never forwards it. A reconnect does not emit another `state: listening`, so no repeat.
+function startCue() {
+  if (readyCued || !cuesOn()) return
+  readyCued = true
+  if (client) client.muteUplink(cueDurationMs() + CUE_TAIL_MS)
+  playCue('start')
+}
+
+// End cue: at most one per conversation, after the mic is released. A start that never became ready gets it only
+// when it failed (`failed` true); a plain user stop before ready stays silent.
+function endCue(failed) {
+  if (cueEnded) return
+  cueEnded = true
+  if (!cuesOn()) return
+  if (readyCued || failed) playCue('end')
+}
+
 function onEvent(e) {
   const wasStarting = state.starting
   set(reduce(state, e))
   // Start refusal: close the socket and release the mic; the backend sends no `closed` for it.
-  if (e.t === 'error' && wasStarting) cleanup()
+  if (e.t === 'error' && wasStarting) { cleanup(); endCue(true) }
+  if (e.t === 'state' && e.state === 'listening') startCue()
   if (e.t === 'chip' || e.t === 'closed' || e.t === 'socket_closed' || e.t === 'error' || e.t === 'state') refreshChip()
   if ((e.t === 'chip' || e.t === 'state') && client) client.sendJson({ t: 'diag', ...chipDiag() })
-  if (e.t === 'closed' || e.t === 'socket_closed') cleanup()
+  if (e.t === 'closed' || e.t === 'socket_closed') { cleanup(); endCue(true) }
 }
 
 function cleanup() {
@@ -121,6 +146,8 @@ export async function start({ api, provider, sessionKey = '', halfDuplex = false
     set({ error: 'Voice is already running' + (state.sessionKey ? ' for another session' : ' on the Voice page') + '; stop it first.' })
     return
   }
+  readyCued = false
+  cueEnded = false
   set({ ...blank, ttfa: state.ttfa, starting: true, status: 'connecting', sessionKey })
   client = new VoiceClient({ api, onEvent })
   startPath = placeOf(window.location)
@@ -137,13 +164,16 @@ export async function start({ api, provider, sessionKey = '', halfDuplex = false
     await client.start({ provider, sessionKey, halfDuplex, audio })
   } catch (err) {
     cleanup()
+    endCue(true)
     set({ starting: false, status: 'idle', error: String(err && err.message ? err.message : err) })
   }
 }
 
 export function stop(reason = 'stopped') {
+  const had = !!client
   if (client) client.stop()
   cleanup()
+  if (had) endCue(false) // after the mic is released; a stop with nothing running is silent
   set({ status: 'idle', starting: false, pending: null, stopReason: reason })
   refreshChip()
 }

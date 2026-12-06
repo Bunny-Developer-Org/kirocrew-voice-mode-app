@@ -126,7 +126,11 @@ export function Settings({ api, settings, reload }) {
     h(Section, { title: 'Audio' },
       h(Field, { label: 'Audio output', htmlFor: id('audioOutput'), help: 'Speakers turn on echo handling (half-duplex option on the Talk tab).' }, sel('audioOutput', [['headset', 'Headset'], ['speakers', 'Speakers']])),
       h(Field, { label: 'Voice name', htmlFor: id('voice'), help: 'Provider voice preset.' },
-        txt('voice', 'md', { init: c.voice, fn: (e) => e.target.value !== c.voice && save({ voice: e.target.value }) }))),
+        txt('voice', 'md', { init: c.voice, fn: (e) => e.target.value !== c.voice && save({ voice: e.target.value }) })),
+      h(Check, { id: id('soundCues'), checked: c.soundCues !== false, onChange: (v) => save({ soundCues: v }),
+        label: 'Sound cues', help: 'A short rising tone when voice is ready and a falling tone when it ends. Generated in the page; your microphone is muted while a cue plays.' }),
+      h(Check, { id: id('greeting'), checked: c.greeting !== false, onChange: (v) => save({ greeting: v }),
+        label: 'Spoken greeting', help: 'On a fresh start the voice asks what you would like to do, in your default language. Skipped if you speak first. It is never sent to the session.' })),
 
     h(Section, { title: 'Behavior' },
       h(Check, { id: id('confirmBeforeSending'), checked: c.confirmBeforeSending, onChange: (v) => save({ confirmBeforeSending: v }),

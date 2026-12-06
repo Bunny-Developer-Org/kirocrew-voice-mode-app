@@ -21,7 +21,7 @@ class SettingsUiTests(unittest.TestCase):
 
     def test_every_setting_and_call_is_kept(self):
         for needle in ("provider", "geminiTier", "audioOutput", "language", "transcriptionLanguages", "followSpokenLanguage",
-                       "confirmBeforeSending", "allowOtherSessions", "idleMinutes", "dailyCapMinutes", "voice",
+                       "confirmBeforeSending", "allowOtherSessions", "soundCues", "greeting", "idleMinutes", "dailyCapMinutes", "voice",
                        "${apiBase}/settings`", "${apiBase}/settings/keys`", "${apiBase}/settings/keys/${provider}`",
                        "${apiBase}/diag`", "${apiBase}/usage`"):
             self.assertIn(needle, SRC, needle)
