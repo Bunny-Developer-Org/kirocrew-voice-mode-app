@@ -4,9 +4,9 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.4'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.4'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.4'
+import { apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.5'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.1.2+dev.20261206.5'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.1.2+dev.20261206.5'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', test: 'Test tone' }
@@ -250,7 +250,7 @@ export function Settings({ api, settings, reload }) {
 }
 
 // Bug report helpers: the redacted bundle (owner-only route) can be copied or downloaded; the log path is shown.
-export const NEW_ISSUE_URL = 'https://github.com/pawelgradziel/kirocrew-voice-mode-app/issues/new/choose'
+export const NEW_ISSUE_URL = 'https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/new/choose'
 
 export async function fetchBundle(api) {
   const b = await api.get(`${apiBase}/diagnostics`)

@@ -18,7 +18,7 @@ from .redaction import HOME_RE, Redactor
 
 LOG_TAIL = 300
 NOTABLE = 80
-REPO_URL = "https://github.com/pawelgradziel/kirocrew-voice-mode-app"
+REPO_URL = "https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app"
 NEW_ISSUE_URL = REPO_URL + "/issues/new/choose"
 _NOTABLE_RE = re.compile(r"lifecycle:|client:|ERROR|WARNING|Traceback|failed|refused|crash")
 # Settings that are safe to share. Not included: API keys (not even last4), outputDeviceId (only set/unset).

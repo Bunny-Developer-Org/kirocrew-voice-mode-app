@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 
 const st = await import('../ui/dist/settings.mjs')
-assert.equal(st.NEW_ISSUE_URL, 'https://github.com/pawelgradziel/kirocrew-voice-mode-app/issues/new/choose')
+assert.equal(st.NEW_ISSUE_URL, 'https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/new/choose')
 
 let asked = ''
 const api = { get: async (u) => { asked = u; return { text: 'bundle text', logPath: '/x/backend.log', logPathShort: '~/backend.log' } } }

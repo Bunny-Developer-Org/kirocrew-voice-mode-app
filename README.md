@@ -74,7 +74,7 @@ browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend 
 ## Install
 
 ```
-git clone https://github.com/pawelgradziel/kirocrew-voice-mode-app.git
+git clone https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app.git
 kirocrew app install ./kirocrew-voice-mode-app
 ```
 
@@ -157,7 +157,7 @@ Use a Python with `aiohttp` (KiroCrew's bundled Python works). `tests/test_store
 ## Troubleshooting & logs
 
 - The backend log is `~/.kiro/crew/apps/voice-mode/data/logs/backend.log`. Settings > Diagnostics > Show log location prints the exact path.
-- To report a bug, use Settings > Diagnostics > Copy diagnostics for a bug report (or Download .txt), then [open an issue](https://github.com/pawelgradziel/kirocrew-voice-mode-app/issues/new/choose) and paste the bundle into the form.
+- To report a bug, use Settings > Diagnostics > Copy diagnostics for a bug report (or Download .txt), then [open an issue](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/new/choose) and paste the bundle into the form.
 - **What is logged:** lifecycle lines (start, stop with signal, crash) with app version and build, error classes, HTTP status and gateway code tokens, vendor close codes, timings, voice state changes, page ids and 8-character session-key suffixes.
 - **What is never logged:** API keys or any part of them, tokens, tickets, nonces, cookies, Authorization headers, transcripts or anything you said, session titles and messages, e-mail addresses, device names, your user name, and non-loopback IP addresses.
 - **How:** these are kept out at the source. A redaction filter (`backend/redaction.py`) also runs on every log line, on Python warnings, on raw stderr and on the bundle. It removes the saved key values and common key and token shapes, and shows home paths as `~`.
