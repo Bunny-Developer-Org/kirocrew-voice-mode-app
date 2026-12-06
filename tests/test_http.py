@@ -157,6 +157,42 @@ class DiagAndSingleSessionTests(HttpBase):
             await asyncio.sleep(0.01)
         self.assertFalse(self.ctx.ws_open)
 
+    async def test_simultaneous_page_sockets_leave_one_live_conversation(self):
+        async def ticket():
+            r = await self.client.post("/api/ws-ticket", headers=signed("POST", "/api/ws-ticket"))
+            return (await r.json())["ticket"]
+
+        async def connect(t):
+            return await self.client.ws_connect("/ws", protocols=("vm.v1", f"vm-ticket.{t}"),
+                                                headers={"Origin": "http://localhost:8123"})
+
+        tickets = [await ticket() for _ in range(6)]
+        clients = await asyncio.gather(*(connect(t) for t in tickets), return_exceptions=True)
+        socks = [c for c in clients if not isinstance(c, Exception)]
+        self.assertGreaterEqual(len(socks), 2, "the test needs concurrent handshakes to race")
+
+        async def drain(c):
+            try:
+                while True:
+                    m = await asyncio.wait_for(c.receive(), 0.2)
+                    if m.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED):
+                        return
+            except asyncio.TimeoutError:
+                return
+
+        await asyncio.gather(*(drain(c) for c in socks))
+        alive = [c for c in socks if not c.closed]
+        self.assertLessEqual(len(alive), 1, "only one page socket may survive simultaneous connects")
+        self.assertTrue(self.ctx.ws_open)
+        self.assertIsNotNone(self.ctx.ws_conn)
+        for c in socks:
+            await c.close()
+        for _ in range(50):
+            if not self.ctx.ws_open:
+                break
+            await asyncio.sleep(0.01)
+        self.assertFalse(self.ctx.ws_open)
+
     async def test_replacement_still_requires_origin_and_ticket(self):
         r = await self.client.post("/api/ws-ticket", headers=signed("POST", "/api/ws-ticket"))
         t = (await r.json())["ticket"]

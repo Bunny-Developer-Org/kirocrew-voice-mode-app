@@ -1,8 +1,8 @@
 """Watch the focused session after a relay and announce the outcome.
 
-Polls `GET /api/chat/slots/<key>` (the gateway client's `get_slot`) every ~2.5 s, backing off to 6 s while nothing
-changes, and stops as soon as the session is idle with an empty queue, the voice session stops, the cap is hit or
-the reads keep failing. It announces three things and nothing else:
+Polls the session list `GET /api/chat/slots` (the gateway client's `get_slot`, which reads one row from the list)
+every ~2.5 s, backing off to 6 s while nothing changes, and stops as soon as the session is idle with an empty queue,
+the voice session stops, the cap is hit or the reads keep failing. It announces three things and nothing else:
 
 * ``done``      the turn finished (a clipped, fenced slice of the latest assistant message rides along)
 * ``approval``  a tool approval is waiting. ANNOUNCE ONLY: nothing here (or anywhere in this app) answers it

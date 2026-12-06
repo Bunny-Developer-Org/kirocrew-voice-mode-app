@@ -105,7 +105,7 @@ class Settings:
         if key not in DEFAULTS:
             raise SettingsError(f"unknown setting {key!r}")
         if key in _ENUMS:
-            if value not in _ENUMS[key]:
+            if not isinstance(value, str) or value not in _ENUMS[key]:
                 raise SettingsError(f"{key} must be one of {sorted(_ENUMS[key])}")
             return value
         if key in _INT_RANGES:

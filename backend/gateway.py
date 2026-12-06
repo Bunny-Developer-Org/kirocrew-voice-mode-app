@@ -211,7 +211,10 @@ class GatewayClient:
         data = await self._call("GET", "/api/chat/slots")
         rows = data.get("slots") if isinstance(data, dict) else data
         for raw in rows or []:
-            if isinstance(raw, dict) and raw.get("key") == key:
+            if not isinstance(raw, dict):
+                continue
+            # Same aliases as normalize_slot_row: a row shape that lists slots must stay readable here.
+            if (raw.get("key") or raw.get("slot") or raw.get("id")) == key:
                 return normalize_list_row_detail(raw)
         raise GatewayError(f"session {key[-12:]} not in the app's session list", 404, "slot_not_visible")
 

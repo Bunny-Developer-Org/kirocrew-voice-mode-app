@@ -1,5 +1,6 @@
 """Focus mode: voice started from a session's Talk chip steers THAT session only (unless the owner allows more)."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -179,6 +180,16 @@ class SettingsTests(unittest.TestCase):
             for bad in ("yes", 1, None):
                 with self.assertRaises(SettingsError):
                     st.update_config({"allowOtherSessions": bad})
+
+    def test_enum_values_must_be_strings_not_containers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st = Settings(Path(tmp))
+            for bad in ({"provider": ["gemini"]}, {"audioOutput": {"x": 1}}, {"geminiTier": ["free"]}):
+                with self.assertRaises(SettingsError):
+                    st.update_config(bad)
+            # A hand-edited config with a container value must fall back, not crash every settings read.
+            (Path(tmp) / "config.json").write_text(json.dumps({"provider": ["gemini"]}))
+            self.assertEqual(st.get_config()["provider"], "gemini")
 
 
 if __name__ == "__main__":
