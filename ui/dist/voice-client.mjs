@@ -20,6 +20,7 @@ export class VoiceClient {
     this.lastVoiced = 0
     this.awaitingFirst = false
     this.bytesUp = 0
+    this.mutedUntil = 0
   }
 
   emit(e) {
@@ -103,6 +104,7 @@ export class VoiceClient {
   onCaptured(buf) {
     const ws = this.ws
     if (!ws || ws.readyState !== 1 || ws.bufferedAmount > MAX_BUFFERED) return
+    if (performance.now() < this.mutedUntil) return // a sound cue is playing: it must never reach the provider as speech
     const pcm = new Int16Array(buf)
     let sum = 0
     for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i]
@@ -110,6 +112,9 @@ export class VoiceClient {
     this.bytesUp += buf.byteLength
     ws.send(buf)
   }
+
+  // Drop uplink frames for `ms` (cue length + a tail for the room), so a cue is never heard as the owner speaking.
+  muteUplink(ms) { this.mutedUntil = performance.now() + ms }
 
   stopMic() {
     if (!this.mic) return
