@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to Voice Mode are documented in this file. The format follows the KiroCrew changelog: one `## [X.Y.Z] - YYYY-MM-DD` section per release, newest first, with `###` groups under it. `RELEASING.md` describes how a release is cut.
+
+## [0.1.1] - 2026-12-06
+
+Settings pick languages and audio devices by name, and the voice list follows the provider you chose.
+
+### Settings
+
+- **Languages by name**: the default language is a single select and Other languages I speak is a multi-select. Both show names from `Intl.DisplayNames` with no codes, and list only the languages the selected provider documents as live.
+- **Real output devices**: the output device picker lists the browser's audio outputs plus System default and applies the choice with `setSinkId`. Device names need a microphone grant, requested once by the Show device names button.
+- **Voice per provider**: Voice is one select per provider, filled from that provider's documented voice list with a Provider default option. Each provider keeps its own stored choice and the backend validates it against the list.
+
+### Documentation
+
+The README follows the repository rename to `kirocrew-voice-mode-app`, shows real Talk button screenshots and a Settings layout sketch that matches this version.
+
+## [0.1.0] - 2026-12-06
+
+First public version. Talk starts with a sound cue and a short spoken welcome, the Settings page uses the KiroCrew theme, and failures say what went wrong.
+
+### Talk
+
+- **Spoken welcome**: a fresh start plays a short cue, then one fixed sentence in the current language asking what you want to do. The welcome is skipped when you speak first, is never sent to the session as a prompt and is not repeated on a socket reconnect. The Settings toggles Sound cues and Spoken greeting both default on.
+- **Talk chip refresh**: the app asks KiroCrew to re-read the Talk chip status through the host's close refresh. A guard keeps an older loaded voice store from blocking Talk start.
+
+### Settings
+
+- **Host theme**: Settings reuses the KiroCrew theme tokens and groups its options into Provider and keys, Languages, Audio, Behavior, Usage per model (estimate) and Diagnostics. Key fields are masked with show/hide and saved/not-set badges.
+
+### Diagnostics
+
+- **Build stamp**: the UI carries a version, build id and content hash, and sibling imports use `?v=<build>` so a stale module cannot stay cached. `tools/stamp_build.py` writes the stamp.
+- **Backend log**: lifecycle lines and client diagnostics go to `data/logs/backend.log` with a timestamp, app version and build id on each line, and without secrets or transcripts.
+
+### Fixes
+
+- The page socket claim is serialized so only one conversation opens, and the microphone and socket are released when a start is refused.
+- Owner speech counts as activity for the idle watchdog.
+- A broker lookup that misses refreshes the session list. Malformed nonces are rejected and the approval warning refreshes.
+- Slot lookups read alternate slot-key aliases.
+- The Grok event stream stays alive on non-string tool arguments.
+- Settings rejects non-string enum values with an error instead of a 500.
+
+### Documentation
+
+A public README with illustrations, and an MIT `LICENSE`.
+
+## [0.0.1] - 2026-12-04
+
+Spike. Everything before the first numbered release.
+
+### Voice
+
+- **Providers**: Gemini and Grok realtime adapters behind one backend, with a broker that reads and steers KiroCrew sessions.
+- **Relay mode**: your transcript becomes the session prompt verbatim. The voice model only speaks short summaries, announces results, pending approvals and errors, and never answers an approval. A background send keeps the spoken acknowledgement instant.
+- **Talk chip**: Talk starts voice in place for the current session, toggles without a popover and shows its state. It sends the bare slot key and reads the session through the session list.
+- **Transcription hints**: Gemini input language hints are en-US plus the `transcriptionLanguages` setting, default pl-PL.
+- **Usage**: per-provider token and minute counters with a dated price table and an estimate in Settings.
+
+### Fixes
+
+- A newer page socket replaces a lingering one, and starting voice while another conversation runs reports an error.
+- Errors include the HTTP status and the gateway code token.
+- `statusPath` in the manifest is relative to `/apps/<app>/api/`, and the app has a store icon.

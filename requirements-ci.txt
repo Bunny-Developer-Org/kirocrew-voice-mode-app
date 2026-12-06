@@ -1,0 +1,4 @@
+# Test dependencies for CI only. The app itself runs inside KiroCrew's bundled Python 3.12,
+# which ships aiohttp 3.14.5 (verified from its dist-info); the suite imports nothing else from PyPI.
+# Platform tests that import kiro_crew are skipped here (VOICE_MODE_PARITY is unset).
+aiohttp==3.14.5
