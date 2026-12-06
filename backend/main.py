@@ -94,6 +94,7 @@ class Ctx:
         self.tickets = auth.TicketStore()
         self.ws_open = False  # one page socket (one vendor session) per backend
         self.ws_conn: web.WebSocketResponse | None = None
+        self.ws_lock = asyncio.Lock()  # serialize the claim so two simultaneous connects cannot both open
         self.last_status_log: tuple[str, str, str] | None = None
         self.current: VoiceSession | None = None  # the open page socket's conversation, for the chip status
         self.last_session: VoiceSession | None = None  # kept after close so a failure stays visible on the chip
@@ -295,26 +296,25 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
     if not ctx.tickets.consume(ticket):
         log.info("ws refused: ticket invalid or expired")
         raise _deny(403, "ticket_invalid")
-    if ctx.ws_open and ctx.ws_conn is not None:
-        # One conversation per backend, and the NEWEST owner-authenticated socket wins: a page left open (an app
-        # page, another tab, a socket the browser has not closed yet) must not block Talk in a session.
-        log.info("ws: replacing the open conversation with a new one")
-        old, old_session = ctx.ws_conn, ctx.current
-        if old_session is not None:
-            await old_session.stop("replaced")
-        await old.close(code=REPLACED_CLOSE_CODE, message=b"replaced by a newer Voice window")
-        for _ in range(40):  # the old handler's finally clears the slot
-            if not ctx.ws_open:
-                break
-            await asyncio.sleep(0.05)
-    ctx.ws_open = True
-    ws = web.WebSocketResponse(protocols=("vm.v1",), max_msg_size=WS_MAX_MSG, heartbeat=20)
-    try:
+    # One owner page socket at a time. The lock makes the check + prepare + claim atomic, so two simultaneous
+    # connects cannot both pass the ws_open check and open two vendor conversations.
+    async with ctx.ws_lock:
+        if ctx.ws_open and ctx.ws_conn is not None:
+            # One conversation per backend, and the NEWEST owner-authenticated socket wins: a page left open (an app
+            # page, another tab, a socket the browser has not closed yet) must not block Talk in a session.
+            log.info("ws: replacing the open conversation with a new one")
+            old, old_session = ctx.ws_conn, ctx.current
+            if old_session is not None:
+                await old_session.stop("replaced")
+            await old.close(code=REPLACED_CLOSE_CODE, message=b"replaced by a newer Voice window")
+            for _ in range(40):  # the old handler's finally clears the slot
+                if not ctx.ws_open:
+                    break
+                await asyncio.sleep(0.05)
+        ws = web.WebSocketResponse(protocols=("vm.v1",), max_msg_size=WS_MAX_MSG, heartbeat=20)
         await ws.prepare(request)
-    except BaseException:
-        ctx.ws_open = False
-        raise
-    ctx.ws_conn = ws
+        ctx.ws_open = True
+        ctx.ws_conn = ws
     log.info("ws accepted")
     session = VoiceSession(page=_WsPage(ws), settings=ctx.settings, gateway=ctx.gateway,
                            provider_factory=ctx.provider_factory)
