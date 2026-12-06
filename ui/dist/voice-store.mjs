@@ -2,9 +2,9 @@
 // side-panel tab, app page). It is a plain module singleton, so it outlives a popover that unmounts when
 // the owner clicks elsewhere. The mic is released on: Stop, backend `closed` (idle/cap/model request),
 // socket close, route (pathname) change, page hide, or a different session asking for the store.
-import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.2'
-import { playCue, cueDurationMs } from './cues.mjs?v=0.1.2+dev.20261206.2'
-export { BUILD } from './build.mjs?v=0.1.2+dev.20261206.2'
+import { VoiceClient, apiBase } from './voice-client.mjs?v=0.1.2+dev.20261206.3'
+import { playCue, cueDurationMs } from './cues.mjs?v=0.1.2+dev.20261206.3'
+export { BUILD } from './build.mjs?v=0.1.2+dev.20261206.3'
 
 const NAV_POLL_MS = 1000
 const listeners = new Set()

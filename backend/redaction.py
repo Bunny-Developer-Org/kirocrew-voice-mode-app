@@ -125,10 +125,21 @@ class RedactingStream(io.TextIOBase):
 LOG_FORMAT = "%(asctime)s %(name)s %(levelname)s %(message)s"
 
 
+def bootstrap() -> None:
+    """Pattern-only redaction from the first line of the process, before any other backend module is imported, so
+    warnings emitted while modules compile (SyntaxWarning, DeprecationWarning) cannot print a raw home path.
+    main() later calls install() again with the redactor that also knows the saved key values."""
+    install(Redactor())
+
+
 def install(redact: Redactor, *, level: int = logging.INFO, stream: io.TextIOBase | None = None) -> logging.Handler:
-    """Root logging through the redacting formatter; warnings and raw stderr redacted too."""
+    """Root logging through the redacting formatter; warnings and raw stderr redacted too. Safe to call twice: the
+    second call (with the secrets-aware redactor) swaps the redactor of the existing stderr wrapper."""
     if stream is None:
-        sys.stderr = RedactingStream(sys.stderr, redact)  # type: ignore[assignment]
+        if isinstance(sys.stderr, RedactingStream):
+            sys.stderr._redact = redact
+        else:
+            sys.stderr = RedactingStream(sys.stderr, redact)  # type: ignore[assignment]
         stream = sys.stderr
     root = logging.getLogger()
     for h in list(root.handlers):

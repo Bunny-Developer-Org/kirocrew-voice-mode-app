@@ -29,6 +29,10 @@ from typing import Any
 
 if __package__ in (None, ""):  # started as ``python backend/main.py``
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    # Before any other backend import: a module compiled below can emit a warning that names its full path.
+    from backend import redaction as _early_redaction
+
+    _early_redaction.bootstrap()
 
 from aiohttp import WSMsgType, web
 
@@ -376,16 +380,24 @@ async def _on_startup(app: web.Application) -> None:
 
 
 async def _on_shutdown(app: web.Application) -> None:
-    reason = app.get(STOP_REASON_KEY) or "unknown (no host enable/disable hook; disable, update and restart all stop by signal)"
+    reason = app[LIFECYCLE_KEY].stop_reason or "unknown (no host enable/disable hook; disable, update and restart all stop by signal)"
     log.info("lifecycle: stop pid=%s reason=%s %s", os.getpid(), reason, lifecycle.identity())
 
 
-STOP_REASON_KEY: "web.AppKey[str]" = web.AppKey("stop_reason", str)
+class Lifecycle:
+    """Mutable holder set before start: aiohttp deprecates changing app state after the app started."""
+
+    def __init__(self) -> None:
+        self.stop_reason = ""
+
+
+LIFECYCLE_KEY: "web.AppKey[Lifecycle]" = web.AppKey("lifecycle", Lifecycle)
 
 
 def make_app(ctx: Ctx | None = None) -> web.Application:
     app = web.Application(client_max_size=MAX_BODY)
     app[CTX_KEY] = ctx or Ctx()
+    app[LIFECYCLE_KEY] = Lifecycle()
     app.add_routes([
         web.get("/health", health),
         web.get("/api/diag", diag),
@@ -410,7 +422,7 @@ def _install_signal_logging(app: web.Application) -> None:
     import signal
 
     def handler(signame: str) -> None:
-        app[STOP_REASON_KEY] = f"signal {signame}"
+        app[LIFECYCLE_KEY].stop_reason = f"signal {signame}"
         raise web.GracefulExit()
 
     loop = asyncio.get_event_loop()

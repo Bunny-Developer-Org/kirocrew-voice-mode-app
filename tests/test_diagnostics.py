@@ -83,7 +83,7 @@ class LifecycleHookTests(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs("voice-mode", level="INFO") as cm:
                 await m._on_startup(app)
                 await m._on_shutdown(app)
-                app[m.STOP_REASON_KEY] = "signal SIGTERM"
+                app[m.LIFECYCLE_KEY].stop_reason = "signal SIGTERM"
                 await m._on_shutdown(app)
         self.assertIn("lifecycle: start pid=", cm.output[0])
         self.assertIn("build=", cm.output[0])
