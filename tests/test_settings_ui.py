@@ -38,7 +38,7 @@ class SettingsUiTests(unittest.TestCase):
 
     def test_page_uses_settings_module(self):
         page = (DIST / "index.mjs").read_text()
-        self.assertIn("from './settings.mjs'", page)
+        self.assertIn("from './settings.mjs?v=", page)
         self.assertNotIn("rgba(128", page)
 
 

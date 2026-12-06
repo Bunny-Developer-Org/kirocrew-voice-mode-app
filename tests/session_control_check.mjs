@@ -19,7 +19,8 @@ if (stale) {
   const old = await import('./node_stubs/stale-store.mjs')
   assert.equal(old.started, 1, 'Talk start still runs with an older store that lacks setHostRefresh')
 } else {
-  const store = await import('../ui/dist/voice-store.mjs')
+  const { BUILD } = await import('../ui/dist/build.mjs')
+  const store = await import('../ui/dist/voice-store.mjs?v=' + BUILD) // the same instance session-control imports
   assert.equal(store.chipDiag().host, true, 'the real store registered the host onClose')
   assert.equal(settingsReads, 1, 'Talk start ran (settings read)')
   assert.equal(globalThis.__navigated, '/apps/voice-mode?tab=settings', 'no key -> settings: the start path was reached')

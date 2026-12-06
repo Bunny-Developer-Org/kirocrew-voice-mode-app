@@ -4,7 +4,7 @@
 // installed dashboard stylesheet (first-load-shared-*.css) and in the shipped spec-builder app.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs'
+import { apiBase } from './voice-client.mjs?v=0.1.0-20261206.3'
 
 const h = React.createElement
 

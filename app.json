@@ -1,6 +1,6 @@
 {
   "name": "voice-mode",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "displayName": "Voice Mode (spike)",
   "description": "Talk to a realtime voice model that reads and steers your sessions.",
   "author": "pawel",

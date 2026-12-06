@@ -9,6 +9,7 @@ Routes
   PUT  /api/settings/keys            signed + owner-session; write-only keys
   DELETE /api/settings/keys/{p}      signed + owner-session
   GET  /api/status                   signed; session-control chip state
+  POST /api/clientlog                signed; page diagnostics line into backend.log (capped, rate-limited)
   GET  /ws                           loopback WebSocket: Origin + ticket (no proxy signature possible)
 
 Run by the gateway: ``python backend/main.py`` with env PORT, KIROCREW_PROXY_SECRET,
@@ -31,6 +32,7 @@ if __package__ in (None, ""):  # started as ``python backend/main.py``
 from aiohttp import WSMsgType, web
 
 from backend import auth
+from backend import lifecycle
 from backend.gateway import GatewayClient, slot_key
 from backend.providers.base import Provider, websockets_connector
 from backend.providers.gemini import GeminiProvider
@@ -92,6 +94,7 @@ class Ctx:
         self.provider_factory = provider_factory
         self.transport = transport
         self.tickets = auth.TicketStore()
+        self.client_rate = lifecycle.RateLimit()
         self.ws_open = False  # one page socket (one vendor session) per backend
         self.ws_conn: web.WebSocketResponse | None = None
         self.ws_lock = asyncio.Lock()  # serialize the claim so two simultaneous connects cannot both open
@@ -343,6 +346,33 @@ async def ws_endpoint(request: web.Request) -> web.StreamResponse:
     return ws
 
 
+async def clientlog(request: web.Request) -> web.Response:
+    """Page diagnostics: one capped, scrubbed line per event, rate-limited. Signed like every page route."""
+    ctx: Ctx = request.app[CTX_KEY]
+    if request.content_length is not None and request.content_length > lifecycle.CLIENT_MAX_BODY:
+        raise _deny(400, "too_large")
+    body, _ = await guard(request, ctx, owner=False)
+    if len(body) > lifecycle.CLIENT_MAX_BODY:
+        raise _deny(400, "too_large")
+    data = _body_json(body)
+    if not ctx.client_rate.allow():
+        return _json({"ok": False, "dropped": ctx.client_rate.dropped}, status=429)
+    log.info("%s", lifecycle.client_line(data))
+    return _json({"ok": True})
+
+
+async def _on_startup(app: web.Application) -> None:
+    log.info("lifecycle: start pid=%s %s", os.getpid(), lifecycle.identity())
+
+
+async def _on_shutdown(app: web.Application) -> None:
+    reason = app.get(STOP_REASON_KEY) or "unknown (no host enable/disable hook; disable, update and restart all stop by signal)"
+    log.info("lifecycle: stop pid=%s reason=%s %s", os.getpid(), reason, lifecycle.identity())
+
+
+STOP_REASON_KEY: "web.AppKey[str]" = web.AppKey("stop_reason", str)
+
+
 def make_app(ctx: Ctx | None = None) -> web.Application:
     app = web.Application(client_max_size=MAX_BODY)
     app[CTX_KEY] = ctx or Ctx()
@@ -356,9 +386,41 @@ def make_app(ctx: Ctx | None = None) -> web.Application:
         web.delete("/api/settings/keys/{provider}", delete_key),
         web.get("/api/status", status),
         web.get("/api/usage", usage_route),
+        web.post("/api/clientlog", clientlog),
         web.get("/ws", ws_endpoint),
     ])
+    app.on_startup.append(_on_startup)
+    app.on_shutdown.append(_on_shutdown)
     return app
+
+
+def _install_signal_logging(app: web.Application) -> None:
+    """Name the signal in the stop line, then stop the way aiohttp's own handler does (GracefulExit)."""
+    import signal
+
+    def handler(signame: str) -> None:
+        app[STOP_REASON_KEY] = f"signal {signame}"
+        raise web.GracefulExit()
+
+    loop = asyncio.get_event_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, handler, sig.name)
+        except (NotImplementedError, RuntimeError):  # Windows / no running loop: aiohttp default handling stays
+            pass
+
+
+def _install_crash_logging() -> None:
+    import atexit
+
+    prev = sys.excepthook
+
+    def hook(tp, val, tb):  # an uncaught exception: one line before the default traceback
+        log.error("lifecycle: crash pid=%s %s: %s %s", os.getpid(), tp.__name__, str(val)[:200], lifecycle.identity())
+        prev(tp, val, tb)
+
+    sys.excepthook = hook
+    atexit.register(lambda: log.info("lifecycle: exit pid=%s %s", os.getpid(), lifecycle.identity()))
 
 
 def main() -> None:
@@ -367,8 +429,16 @@ def main() -> None:
     if not ctx.port or not ctx.secret:
         log.error("PORT or KIROCREW_PROXY_SECRET missing; refusing to start")
         sys.exit(2)
-    # Loopback only; access log off (no request line is worth logging here).
-    web.run_app(make_app(ctx), host="127.0.0.1", port=ctx.port, access_log=None, print=None)
+    _install_crash_logging()
+    app = make_app(ctx)
+
+    async def _signals(app: web.Application) -> None:
+        _install_signal_logging(app)
+
+    app.on_startup.append(_signals)
+    # Loopback only; access log off (no request line is worth logging here). Our own signal handlers replace
+    # aiohttp's so the stop line can name the signal.
+    web.run_app(app, host="127.0.0.1", port=ctx.port, access_log=None, print=None, handle_signals=False)
 
 
 if __name__ == "__main__":

@@ -2,9 +2,12 @@
 // the dashboard import map provides ('react', '@kirocrew/app-sdk'), plus the sibling client.
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAppApi, useNavigate } from '@kirocrew/app-sdk'
-import { apiBase } from './voice-client.mjs'
-import { VoiceControls } from './voice-ui.mjs'
-import { Settings, CSS as SETTINGS_CSS } from './settings.mjs'
+import { apiBase } from './voice-client.mjs?v=0.1.0-20261206.3'
+import { VoiceControls } from './voice-ui.mjs?v=0.1.0-20261206.3'
+import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.1.0-20261206.3'
+import { clientLog, setApi } from './clientlog.mjs?v=0.1.0-20261206.3'
+
+clientLog({ module: 'page', event: 'load' })
 
 const h = React.createElement
 const row = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }
@@ -17,6 +20,7 @@ function Talk({ api, settings, focusKey, navigate }) {
 
 export default function VoiceModePage() {
   const api = useAppApi()
+  useEffect(() => { setApi(api) }, [api])
   const navigate = useNavigate()
   const [tab, setTab] = useState(new URLSearchParams(window.location.search).get('tab') === 'settings' ? 'settings' : 'talk')
   const [settings, setSettings] = useState(null)
