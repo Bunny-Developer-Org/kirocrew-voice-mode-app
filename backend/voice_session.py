@@ -71,6 +71,13 @@ def tone_frames(seconds: float = 1.5, rate: int = 24000, hz: float = 1000.0, fra
     return [struct.pack(f"<{len(chunk)}h", *chunk) for chunk in (samples[i:i + per] for i in range(0, n, per))]
 
 
+def greeting_text(language: str) -> str:
+    """Fixed, app-authored welcome instruction. It is model INPUT only: relay forwards the owner's own transcript, and
+    this text never produces an input transcript, so it can never become a session prompt."""
+    return (f"[SESSION START] The owner just opened the voice conversation. Say ONE short sentence in {language}, such as "
+            "\"Hi, I'm ready. What would you like to do?\", asking what they want to do. Do not call any tool and do not add anything else.")
+
+
 FOCUS_INSTRUCTION = (
     " You are attached to ONE session, the owner's current session. Every tool acts on it; omit the session argument or say 'current'. "
     "Other sessions are not reachable, so if asked, say the owner can allow that in the Voice settings."
@@ -341,7 +348,20 @@ class VoiceSession:
         await self._page.send_json({"t": "state", "state": "listening", "provider": name})
         log.info("voice started: provider=%s focused=%s", name, bool(focus))
         self.last_error, self.last_error_at = "", -1e9
+        if cfg["greeting"]:
+            self._spawn(self._greet(provider, cfg["language"]))  # background: never delays the mic
         await self.refresh_chip()
+
+    async def _greet(self, provider: Provider, language: str) -> None:
+        """Fresh start only (reconnects never come through _start). Skipped when the owner already spoke."""
+        if self.provider is not provider or self._heard_at >= self._started_at or (self._turns is not None and bool(self._turns.turns)):
+            return
+        try:
+            await provider.send_event(greeting_text(language))
+            if not self._speaking:
+                await provider.playback_idle()  # Grok: response.create now, nothing is playing yet
+        except Exception as exc:
+            await self._fail_provider(type(exc).__name__)
 
     def _reset_counters(self) -> None:
         now = self._clock()
