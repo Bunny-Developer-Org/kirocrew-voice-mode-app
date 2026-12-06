@@ -1,8 +1,9 @@
 """Prepare a release. Never commits, tags, pushes or creates a GitHub release.
 
-    python3 tools/release.py 0.1.2            # stamp the UI, add an empty CHANGELOG section for today
+    python3 tools/release.py 0.1.2            # [Unreleased] -> [0.1.2] - today, bump app.json, clean (non-dev) stamp
     python3 tools/release.py --notes 0.1.2    # print that version's CHANGELOG section (the GitHub release notes)
-    python3 tools/release.py --check v0.1.2   # exit 1 unless the tag matches app.json and has a CHANGELOG section
+    python3 tools/release.py --check v0.1.2   # exit 1 unless the tag matches app.json, has a finished CHANGELOG
+                                              # section, [Unreleased] is empty and the UI build is not a dev build
 
 KiroCrew's own CHANGELOG uses `## [X.Y.Z] - YYYY-MM-DD`; this file uses the same heading.
 """
@@ -48,14 +49,47 @@ def prepare(version: str) -> int:
     if section(text, version) is not None:
         print(f"CHANGELOG.md already has a section for {version}")
         return 2
+    new_text = promote_unreleased(text, version, _dt.date.today().isoformat())
+    if new_text is None:
+        print("CHANGELOG.md has no entries under ## [Unreleased]: add them first (see RELEASING.md)")
+        return 2
+    # Clean release stamp: app.json version, BUILD = <version>-<date>.<n>, hash and ?v specifiers.
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "stamp_build.py"), version], cwd=ROOT)
     if r.returncode:
         return r.returncode
-    marker = re.search(r"^## \[", text, re.M)
-    new = f"## [{version}] - {_dt.date.today().isoformat()}\n\nTODO: one sentence on what changed for the user.\n\n### Fixes\n\n- TODO\n\n"
-    CHANGELOG.write_text(text[: marker.start()] + new + text[marker.start():], "utf-8")
-    print(f"stamped {version}; fill in the TODO lines in CHANGELOG.md, then follow RELEASING.md")
+    CHANGELOG.write_text(new_text, "utf-8")
+    print(f"stamped {version}; [Unreleased] is now [{version}]. Add a one-sentence summary under the heading, "
+          "then follow RELEASING.md")
     return 0
+
+
+UNRELEASED_RE = re.compile(r"^## \[Unreleased\][ \t]*\n", re.M)
+
+
+def promote_unreleased(text: str, version: str, date: str) -> str | None:
+    """`## [Unreleased]` becomes `## [version] - date`, with a fresh empty Unreleased above it. None if it is empty."""
+    m = UNRELEASED_RE.search(text)
+    if m is None or not section(text, "Unreleased"):
+        return None
+    return text[: m.start()] + f"## [Unreleased]\n\n## [{version}] - {date}\n" + text[m.end():]
+
+
+def check(tag: str, root: Path = ROOT) -> str | None:
+    """Why `tag` cannot be released from this tree, or None. Used by release.yml before it publishes."""
+    version = json.loads((root / "app.json").read_text("utf-8"))["version"]
+    if tag != f"v{version}":
+        return f"tag {tag} does not match app.json version {version}"
+    text = (root / "CHANGELOG.md").read_text("utf-8")
+    body = section(text, version)
+    if not body or "TODO" in body:
+        return f"no finished CHANGELOG section for {version}"
+    unreleased = section(text, "Unreleased")
+    if unreleased:
+        return "CHANGELOG.md has entries under [Unreleased]: run tools/release.py <x.y.z> first"
+    m = re.search(r"export const BUILD = '([^']*)'", (root / "ui" / "dist" / "build.mjs").read_text("utf-8"))
+    if m is None or "+dev." in m.group(1):
+        return f"ui/dist/build.mjs holds a dev build ({m.group(1) if m else '?'}): run tools/release.py <x.y.z> first"
+    return None
 
 
 def main(argv: list[str]) -> int:
@@ -67,13 +101,9 @@ def main(argv: list[str]) -> int:
         print(body)
         return 0
     if len(argv) == 3 and argv[1] == "--check":
-        tag = argv[2]
-        if tag != f"v{app_version()}":
-            print(f"tag {tag} does not match app.json version {app_version()}", file=sys.stderr)
-            return 1
-        body = section(CHANGELOG.read_text("utf-8"), tag[1:])
-        if not body or "TODO" in body:
-            print(f"no finished CHANGELOG section for {tag[1:]}", file=sys.stderr)
+        why = check(argv[2])
+        if why:
+            print(why, file=sys.stderr)
             return 1
         return 0
     if len(argv) == 2 and not argv[1].startswith("-"):

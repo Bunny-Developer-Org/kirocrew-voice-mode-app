@@ -1,11 +1,13 @@
 """Stamp a UI release: app.json version, ui/dist/build.mjs (VERSION, BUILD, UI_HASH) and every sibling
 import specifier (`./x.mjs?v=<BUILD>`).
 
-    python tools/stamp_build.py 0.1.1        # new version, today's date, counter 1
-    python tools/stamp_build.py              # same version, next counter (only for a re-stamp of the same release)
+    python tools/stamp_build.py --dev        # a fix between releases: BUILD = <app.json version>+dev.<YYYYMMDD>.<n>
+    python tools/stamp_build.py 0.1.3        # a release stamp (run by tools/release.py): new version, <ver>-<date>.<n>
+    python tools/stamp_build.py              # same version, next counter (only an unchanged, non-dev re-stamp)
 
-tests/test_build_stamp.py fails when ui/dist changed after the last stamp, so a UI change cannot ship without one.
-The version must change when the UI hash changes (the host keys nothing on it today, but it is what the owner sees).
+tests/test_build_stamp.py fails when ui/dist changed after the last stamp, so every UI change is stamped. A release
+stamp needs a new version when the UI changed or the current build is a dev build; `release.py --check` refuses to
+publish a dev build.
 """
 
 from __future__ import annotations
@@ -42,19 +44,32 @@ def read_build() -> dict[str, str]:
     return {k: re.search(rf"export const {k} = '([^']*)'", text).group(1) for k in ("VERSION", "BUILD", "UI_HASH")}
 
 
+def is_dev(build: str) -> bool:
+    """A between-releases build: `<version>+dev.<YYYYMMDD>.<n>`."""
+    return re.fullmatch(r"\d+\.\d+\.\d+\+dev\.\d{8}\.\d+", build) is not None
+
+
 def main(argv: list[str]) -> int:
     cur = read_build()
-    version = argv[1] if len(argv) > 1 else cur["VERSION"]
-    new_hash = ui_hash()
-    if new_hash != cur["UI_HASH"] and cur["UI_HASH"] != "pending" and version == cur["VERSION"]:
-        print(f"ui/dist changed since {cur['BUILD']}: pass a new version, e.g. python tools/stamp_build.py <x.y.z>")
-        return 2
+    args = [a for a in argv[1:] if a != "--dev"]
+    dev = "--dev" in argv[1:]
     day = _dt.date.today().strftime("%Y%m%d")
-    n = 1
-    m = re.fullmatch(rf"{re.escape(version)}-{day}\.(\d+)", cur["BUILD"])
-    if m:
-        n = int(m.group(1)) + 1
-    build = f"{version}-{day}.{n}"
+    if dev:
+        # Fixes between releases: keep the app.json version, mark the build as dev, refresh hash and ?v specifiers.
+        if args:
+            print("--dev keeps the app.json version; pass no version")
+            return 2
+        version = json.loads((ROOT / "app.json").read_text("utf-8"))["version"]
+        m = re.fullmatch(rf"{re.escape(version)}\+dev\.{day}\.(\d+)", cur["BUILD"])
+        build = f"{version}+dev.{day}.{int(m.group(1)) + 1 if m else 1}"
+    else:
+        version = args[0] if args else cur["VERSION"]
+        if version == cur["VERSION"] and (is_dev(cur["BUILD"]) or (ui_hash() != cur["UI_HASH"] and cur["UI_HASH"] != "pending")):
+            print(f"ui/dist changed since {cur['VERSION']} (build {cur['BUILD']}): a release stamp needs a new version "
+                  "(python tools/release.py <x.y.z>); for a fix between releases use python tools/stamp_build.py --dev")
+            return 2
+        m = re.fullmatch(rf"{re.escape(version)}-{day}\.(\d+)", cur["BUILD"])
+        build = f"{version}-{day}.{int(m.group(1)) + 1 if m else 1}"
     for p in ui_files():
         text = p.read_text("utf-8")
         new = SIBLING_RE.sub(lambda mm: f"from './{mm.group(1)}?v={build}'", text)
