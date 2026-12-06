@@ -157,3 +157,5 @@ Use a Python with `aiohttp` (KiroCrew's bundled Python works). `tests/test_store
 ## License
 
 [MIT](LICENSE), copyright 2026 Pawel Gradziel.
+
+Developed proudly with [Kiro](https://kiro.dev).

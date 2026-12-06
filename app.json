@@ -2,13 +2,45 @@
   "name": "voice-mode",
   "version": "0.1.2",
   "displayName": "Voice Mode",
-  "description": "Talk to a realtime voice model that reads and steers your sessions.",
+  "description": "Talk to your current KiroCrew session: duplex voice with Gemini Live or Grok Voice that relays your words as the prompt and speaks back short summaries. Click Talk in a session's composer bar to start; your own transcript is sent to that session verbatim, the session's agent does the work, and the voice confirms, asks short clarifications and announces when the agent finishes or needs an approval. Keys stay on your machine in a masked store, the voice can never approve tool calls, and model-written text is sent only after your click.",
+  "repo": "kirocrew-voice-mode-app",
+  "tags": [
+    "voice",
+    "speech",
+    "hands-free",
+    "accessibility",
+    "gemini",
+    "grok"
+  ],
+  "highlights": [
+    "Click Talk in any session to start talking to it, with no separate chat window",
+    "Your own words become the session prompt, verbatim, and the voice is told to relay instead of answering itself",
+    "Short spoken confirmations and a summary when the session's agent finishes or fails",
+    "Announces pending approvals, but can never approve anything itself",
+    "Gemini Live or Grok Voice, with your own API key stored locally in a masked folder",
+    "Talk chip shows the state: connecting, listening, hearing you, speaking, agent working",
+    "Language pickers by name with transcription hints for the languages you speak",
+    "Pick the output device, with echo handling for laptop speakers",
+    "Per-model usage and cost estimate in Settings",
+    "One-click redacted diagnostics bundle for bug reports"
+  ],
+  "screenshots": [
+    "assets/screenshots/talk-hearing.png",
+    "assets/screenshots/talk-speaking.png",
+    "assets/screenshots/talk-idle.png"
+  ],
+  "heroImage": "assets/hero.png",
+  "heroImageDark": "assets/hero-dark.png",
   "author": "pawel",
   "license": "MIT",
   "minKiroCrewVersion": "0.15.0",
   "defaultEnabled": false,
   "iconPath": "assets/icon.png",
-  "platform": { "os": ["macos"] },
+  "platform": {
+    "os": [
+      "macos"
+    ]
+  },
   "permissions": {
     "api": [
       "/apps/voice-mode/api",
@@ -17,12 +49,16 @@
       "/api/chat/slots",
       "/api/chat/slots/*"
     ],
-    "events": ["slots:user"],
+    "events": [
+      "slots:user"
+    ],
     "sessionApproval": true,
     "network": true,
     "storage": true
   },
-  "credentialMasks": ["secrets/"],
+  "credentialMasks": [
+    "secrets/"
+  ],
   "backend": {
     "entryPoint": "backend/main.py",
     "type": "python",
@@ -32,7 +68,13 @@
   },
   "ui": {
     "entry": "dist/index.mjs",
-    "pages": [{ "route": "/apps/voice-mode", "label": "Voice", "icon": "AudioLines" }]
+    "pages": [
+      {
+        "route": "/apps/voice-mode",
+        "label": "Voice",
+        "icon": "AudioLines"
+      }
+    ]
   },
   "contributes": {
     "panelTabs": [
