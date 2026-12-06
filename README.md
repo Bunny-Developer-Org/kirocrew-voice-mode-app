@@ -4,6 +4,12 @@ A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You 
 
 > **Status: spike.** Version 0.0.1. See [Status](#status) for what has been verified live and what has not.
 
+## How it looks
+
+![Talk chip in a KiroCrew session, with chip states](docs/images/session-talk-chip.svg)
+
+*Illustration: The Talk chip in the session composer bar, the Voice panel tab, and the chip states the app reports (colour and text come from the status route). Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+
 ## Features
 
 - Realtime two-way voice with **Gemini** (`gemini-4-live`) or **Grok** (`grok-voice-3.0`). Gemini is the default provider.
@@ -15,7 +21,20 @@ A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You 
 - Input-language hints for transcription (default `en-US` plus `pl-PL`), spoken-language following, headset or speakers audio mode.
 - Idle timeout (default 3 min) and daily cap (default 60 min), plus a local per-provider usage and cost estimate in Settings (an estimate from a dated price table, not a bill).
 
+## How it works
+
+![Relay flow from spoken request to spoken summary](docs/images/relay-flow.svg)
+
+*Illustration: From your spoken request to a short spoken summary, with the focus-session lock and optional click-confirm. Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+
 ## Architecture
+
+![Voice Mode architecture](docs/images/architecture.svg)
+
+*Illustration: Page, loopback WebSocket with ticket, app backend, realtime provider and gateway chat API. Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+
+Text version:
+
 
 ```
 browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend (own process, aiohttp, 127.0.0.1)
@@ -70,6 +89,10 @@ Open the app's Settings page in the dashboard.
 | `idleMinutes` | `3` | Stop after this much silence (1 to 30) |
 | `dailyCapMinutes` | `60` | Daily voice minutes cap (1 to 600) |
 
+![Settings page layout](docs/images/settings-layout.svg)
+
+*Illustration: Section layout of the Voice Settings page (Provider and keys, Languages, Audio, Behavior, Diagnostics, Usage per model). Hand-drawn SVG layout sketch, not a screenshot. Text such as "Your spoken request" and "Agent reply" is placeholder.*
+
 ## Usage
 
 1. Open a KiroCrew session and click **Talk** in the composer, or open the **Voice** panel tab.
@@ -78,6 +101,16 @@ Open the app's Settings page in the dashboard.
 4. Stop with the chip, or say stop. The session ends on idle timeout or the daily cap.
 
 Relay limits: at most 8 relays per 60 s, 1 s minimum between relays, 2000 characters per utterance, very short or filler-only utterances are skipped.
+
+## Add real screenshots
+
+The images above are illustrations. To show the real UI, take these screenshots in your own signed-in dashboard and save them in `docs/images/`, then reference them here:
+
+- `docs/images/talk-chip.png`: the Talk chip in a session composer, ideally while listening.
+- `docs/images/voice-tab.png`: the Voice panel tab with a short transcript (use a harmless test session).
+- `docs/images/settings.png`: the Settings page with API keys not set or masked.
+
+Do not commit screenshots that show real session content or key fragments.
 
 ## Security notes
 
