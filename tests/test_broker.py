@@ -185,6 +185,15 @@ class SendGateTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(again["ok"])
         self.assertEqual(len(h.gw.sent), 1)
 
+    async def test_non_ascii_nonce_is_refused_without_raising(self):
+        h = Harness()
+        _, p = await self.prepare(h)
+        out = await h.broker.confirm(p["pendingId"], "\ud800")
+        self.assertEqual(out["error"], "bad_nonce")
+        self.assertEqual(h.gw.sent, [])
+        self.assertTrue((await h.broker.confirm(p["pendingId"], p["nonce"]))["ok"],
+                        "a malformed nonce must not consume the pending send")
+
     async def test_wrong_nonce_wrong_id_and_garbage_refused(self):
         h = Harness()
         _, p = await self.prepare(h)
@@ -210,6 +219,14 @@ class SendGateTests(unittest.IsolatedAsyncioTestCase):
         h.clock.t += 121
         self.assertEqual((await h.broker.confirm(p["pendingId"], p["nonce"]))["error"], "expired")
         self.assertEqual(h.gw.sent, [])
+
+    async def test_locked_card_uses_current_approval_state(self):
+        h = Harness(focus="k3", details={"k3": {"pending_approval": False}})
+        await h.broker.execute("get_status", {})  # caches the focus row
+        h.gw.details["k3"]["pending_approval"] = True
+        await h.broker.execute("send_instruction", {"text": "x"})
+        ev = h.ev("pending")[-1]
+        self.assertTrue(ev["targetPendingApproval"], "the approval warning must not be a stale first read")
 
     async def test_second_send_instruction_is_refused_while_a_card_is_open(self):
         h = Harness()
