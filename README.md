@@ -1,29 +1,112 @@
-# Voice Mode (spike)
+# Voice Mode for KiroCrew
 
-A KiroCrew App: a realtime voice model (Gemini 4 Live or Grok Voice 3.0) that reads and steers your sessions.
-Spike code for the plan in `/tmp/kirocrew-voice-opus-plan.md`. Not for distribution.
+A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live or Grok Voice). Your words are relayed to the current session as the prompt, and the voice model speaks short summaries of what the session does.
+
+> **Status: spike.** Version 0.0.1. See [Status](#status) for what has been verified live and what has not.
+
+## Features
+
+- Realtime two-way voice with **Gemini** (`gemini-4-live`) or **Grok** (`grok-voice-3.0`). Gemini is the default provider.
+- **Relay mode.** The voice model does not answer for the session. Your own transcribed utterance is sent verbatim to the session as the prompt. The model only names a stored utterance (`relay_user_request`), it never supplies prompt text.
+- **Session watcher.** After a relay, the app polls the session and announces when the turn is done, when a tool approval is waiting, or when an error occurs. It only announces approvals and never answers them.
+- **Talk chip** in the session composer (focus-session mode): steers only the session it is attached to, unless "allow other sessions" is on.
+- **Voice panel tab** with the live transcript and send confirmation card.
+- Optional click-gated sends: with `confirmBeforeSending` on, a relay waits for a click in the Voice panel.
+- Input-language hints for transcription (default `en-US` plus `pl-PL`), spoken-language following, headset or speakers audio mode.
+- Idle timeout (default 3 min) and daily cap (default 60 min), plus a local per-provider usage and cost estimate in Settings (an estimate from a dated price table, not a bill).
+
+## Architecture
 
 ```
-app.json                 manifest (own-process backend, signedPrincipal, credentialMasks secrets/)
-backend/main.py          aiohttp: /health, signed /api/*, loopback /ws (Origin + single-use ticket)
-backend/auth.py          proxy v2 signature, principal claim, tickets, Origin check
-backend/settings.py      config.json + masked secrets/keys.json (0600), usage counter
-backend/gateway.py       app-token exchange + the only 3 gateway calls (list, read, send)
-backend/broker.py        voice tools, fencing/clipping/scrub, click-gated pending send
-backend/voice_session.py page <-> provider pump, idle/daily-cap watchdog, test-tone mode
-backend/providers/       gemini.py, grok.py (fake-socket tested), base.py
-ui/dist/                 hand-written ESM page, session chip, capture/playback worklets
-tests/                   unittest suites, offline
+browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend (own process, aiohttp, 127.0.0.1)
+        |                                                                   |
+ KiroCrew proxy (signed requests)                                           +--> Gemini / Grok realtime WebSocket (wss)
+                                                                            +--> KiroCrew gateway chat API
 ```
 
-Run the tests (needs `aiohttp`; the KiroCrew bundled Python has it):
+- `app.json`: manifest. The backend is its own Python process (`backend/main.py`) with a signed-principal proxy and `credentialMasks: ["secrets/"]`.
+- `backend/main.py`: HTTP routes (`/health`, signed `/api/*`) and the loopback `/ws`.
+- `backend/auth.py`: proxy signature check, principal claim, 30 s single-use WebSocket tickets, Origin check.
+- `backend/gateway.py`: app-token exchange plus the only three gateway calls: list sessions (`GET /api/chat/slots`), read one session, send one turn (`POST /api/chat`). There is no approval, question-card or agent call.
+- `backend/broker.py`: voice tool surface. Session text is scrubbed, clipped and fenced before the model sees it.
+- `backend/relay.py`, `backend/watcher.py`: relay of the owner's transcript and the post-relay watcher.
+- `backend/voice_session.py`: page-to-provider audio pump, idle and daily-cap watchdog, test-tone mode.
+- `backend/providers/`: Gemini and Grok adapters. `backend/settings.py`, `usage.py`, `pricing.py`: config, keys, usage.
+- `ui/dist/`: hand-written ES modules, session chip, capture and playback audio worklets.
+
+## Requirements
+
+- KiroCrew 0.15.0 or newer (`minKiroCrewVersion` in `app.json`), macOS (`platform.os`).
+- A Gemini API key and/or a Grok (xAI) API key.
+- A microphone. A headset is recommended (see Status for speakers).
+- For the tests: Python 3 with `aiohttp` (the Python bundled with KiroCrew has it).
+
+## Install
 
 ```
-PY=/Applications/KiroCrew.app/Contents/Resources/backend-dist/kirocrew-backend-arm64/bin/python3.12
-$PY -m unittest discover -s tests -t . -v
-VOICE_MODE_PARITY=1 $PY -m unittest tests.test_auth tests.test_manifest   # opt-in: imports kiro_crew
+git clone https://github.com/pawelgradziel/voice-mode-app.git
+kirocrew app install ./voice-mode-app
 ```
 
-Security rules (mandatory, each has tests): no approval routes; tool results are scrubbed, clipped and fenced;
-`send_instruction` only creates a pending send, released by a trusted page click carrying a nonce the model never sees;
-API keys are write-only and never logged or returned. See `docs/spike-log.md` and the spike report.
+Run the install from a copy outside a temporary directory. KiroCrew asks for consent in the dashboard: review the requested permissions and trust the app there. `kirocrew app install` also accepts a git URL. Update an installed app with `kirocrew app update` (needs a running gateway).
+
+## Configuration
+
+Open the app's Settings page in the dashboard.
+
+- **API keys.** Paste a Gemini and/or Grok key. Keys are write-only: the API returns only whether a key is set and its last four characters. They are stored in `secrets/keys.json` (mode 0600) under the app data directory, which KiroCrew masks from agent shells.
+- **Settings** (defaults in `backend/settings.py`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `provider` | `gemini` | `gemini` or `grok` |
+| `language` | `en-US` | Spoken language |
+| `transcriptionLanguages` | `["pl-PL"]` | Extra input-transcription language hints. Empty means automatic detection |
+| `followSpokenLanguage` | `true` | Follow the language you speak |
+| `confirmBeforeSending` | `false` | Require a click before a relayed prompt is sent |
+| `allowOtherSessions` | `false` | Let the Talk chip steer sessions other than its own |
+| `audioOutput` | `headset` | `headset` or `speakers` |
+| `voice` | empty | Provider voice name |
+| `idleMinutes` | `3` | Stop after this much silence (1 to 30) |
+| `dailyCapMinutes` | `60` | Daily voice minutes cap (1 to 600) |
+
+## Usage
+
+1. Open a KiroCrew session and click **Talk** in the composer, or open the **Voice** panel tab.
+2. Speak. Your utterance is transcribed and sent to the session as the prompt.
+3. The voice model gives a short spoken summary and announces when the turn finishes, when an approval is waiting, or on error. Approve in the dashboard yourself.
+4. Stop with the chip, or say stop. The session ends on idle timeout or the daily cap.
+
+Relay limits: at most 8 relays per 60 s, 1 s minimum between relays, 2000 characters per utterance, very short or filler-only utterances are skipped.
+
+## Security notes
+
+- Backend listens on `127.0.0.1` only. The WebSocket requires the dashboard Origin and a single-use 30 s ticket minted through a signed, owner-session request.
+- The app can never approve anything: no approval routes exist in the gateway client, and a test greps for this.
+- Tool results are scrubbed, clipped and fenced as untrusted data. A model-invented turn id resolves to nothing.
+- API keys are never logged or returned.
+- The app needs network access to the vendor realtime endpoints and sends your microphone audio to the provider you pick.
+
+## Status
+
+This is a spike, not a finished product.
+
+- **Verified live:** Gemini relay (speech to session prompt and steering) works against a real KiroCrew install.
+- **Unverified live:** recent Grok adapter changes, speaker output (echo handling), mid-session language switching, the Gemini and Grok session time limits, and the usage-counter semantics (per turn or cumulative). These paths are covered only by offline tests with fake sockets.
+- Gateway slot response shapes are not documented by KiroCrew, so the normalizers read defensively.
+- The price table in `backend/pricing.py` is dated 2026-12-04 and flagged stale after 60 days.
+- A KiroCrew app POST to `/api/chat` while a session is busy is queued, not a steer.
+
+## Tests
+
+The suite is offline. It needs no API keys, network or microphone.
+
+```
+python3 -m unittest discover -s tests -t . -v
+```
+
+Use a Python with `aiohttp` (KiroCrew's bundled Python works). `tests/test_store_node.py` also needs `node`. An opt-in parity check imports KiroCrew itself: `VOICE_MODE_PARITY=1 python3 -m unittest tests.test_auth tests.test_manifest`.
+
+## License
+
+[MIT](LICENSE), copyright 2026 Pawel Gradziel.

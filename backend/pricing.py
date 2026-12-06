@@ -1,6 +1,6 @@
 """Dated price table for the local usage ESTIMATE. Not a bill.
 
-Prices fetched 2026-12-04 (see /tmp/kirocrew-voice-usage-research.md):
+Prices fetched 2026-12-04:
   * gemini-4-live, Paid Tier, per 1M tokens: https://aistudio.google.com/docs/models/gemini-4-live#pricing
     input TEXT 0.75, AUDIO 3.00, IMAGE/VIDEO 1.00; output TEXT 4.50 (thinking billed as text output), AUDIO 12.00.
     No cached-input price is listed, so cached tokens are "price unknown".
