@@ -300,6 +300,13 @@ class Broker:
             return by_key[0], None
         needle = ref.lower()
         hits = [s for s in self._known if needle in s["title"].lower()]
+        if not hits:
+            # A session created or renamed after the first read must not stay unreachable until list_sessions.
+            self._known = self._cleaned(await self._gw.list_slots())
+            by_key = [s for s in self._known if s["key"] == ref]
+            if by_key:
+                return by_key[0], None
+            hits = [s for s in self._known if needle in s["title"].lower()]
         if len(hits) == 1:
             return hits[0], None
         if not hits:

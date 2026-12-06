@@ -110,6 +110,13 @@ class ReadToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await h.broker.execute("get_status", {"session": "zzz"}))["error"], "no_match")
         self.assertEqual((await h.broker.execute("get_status", {}))["error"], "session_required")
 
+    async def test_new_session_is_found_after_a_refresh(self):
+        h = Harness()
+        await h.broker.execute("get_status", {"session": "beta"})  # caches the session list
+        h.gw.slots.append(slot("k4", "Gamma new", last=4))
+        res = await h.broker.execute("get_status", {"session": "gamma"})
+        self.assertEqual(res["title"], "Gamma new")
+
     async def test_current_uses_focus_key(self):
         h = Harness(focus="k3", details={"k3": {"last_assistant": "r"}})
         res = await h.broker.execute("get_status", {"session": "current"})
