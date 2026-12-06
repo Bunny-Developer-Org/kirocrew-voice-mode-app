@@ -243,6 +243,9 @@ class VoiceSession:
             rms = math.sqrt(sum(x * x for x in sub) / len(sub))
             if rms > HEARING_RMS:
                 self._heard_at = self._clock()
+                # Owner speech is activity too: without this, a transcript gap can let the idle watchdog stop
+                # the conversation while the owner is still talking.
+                self._last_activity = self._heard_at
         await self.refresh_chip()
         if self._mode == "test":
             if self._frames_up % 10 == 0:

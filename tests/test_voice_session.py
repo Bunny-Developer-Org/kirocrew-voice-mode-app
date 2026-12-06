@@ -185,6 +185,14 @@ class LifecycleTests(SessionBase):
         await self.s.tick()
         self.assertTrue(self.s.active)
 
+    async def test_owner_speech_resets_idle_clock_even_without_a_transcript(self):
+        await self.start()
+        self.clock.t += 150
+        await self.s.handle_audio(b"\x10\x27" * 1600)  # loud enough to count as the owner speaking
+        self.clock.t += 150
+        await self.s.tick()
+        self.assertTrue(self.s.active, "the owner was speaking 150 s into the idle window")
+
     async def test_half_duplex_mutes_uplink_while_assistant_speaks(self):
         self.settings.update_config({"audioOutput": "speakers"})
         await self.start(halfDuplex=True)
