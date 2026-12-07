@@ -37,7 +37,7 @@ body:
     id: os
     attributes:
       label: Operating system
-      placeholder: macOS 15.4 (arm64)
+      placeholder: macOS 15.4 (arm64) or Ubuntu 24.04 (x86_64)
     validations:
       required: true
   - type: textarea

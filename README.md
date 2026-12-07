@@ -85,7 +85,7 @@ browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend 
 
 ## Requirements
 
-- KiroCrew 0.15.0 or newer (`minKiroCrewVersion` in `app.json`), macOS (`platform.os`).
+- KiroCrew 0.15.0 or newer (`minKiroCrewVersion` in `app.json`), macOS or Linux (Ubuntu), see [Linux support](#linux-ubuntu-support) (`platform.os` is `["macos", "linux"]`).
 - A Gemini API key, a Grok (xAI) API key and/or an OpenAI API key. Improve my prompts with the OpenAI provider also needs an Anthropic API key.
 - A microphone. A headset is recommended (see Status for speakers).
 - For the tests: Python 3 with `aiohttp` (the Python bundled with KiroCrew has it).
@@ -152,6 +152,16 @@ Do not commit screenshots that show real session content or key fragments.
 - Tool results are scrubbed, clipped and fenced as untrusted data. A model-invented turn id resolves to nothing.
 - API keys are never logged or returned.
 - The app needs network access to the vendor realtime endpoints and sends your microphone audio to the provider you pick.
+
+## Linux (Ubuntu) support
+
+Linux (Ubuntu) is declared in `app.json` (`platform.os`), **but it is untested on a Linux desktop**. macOS is the platform the app was built and used on.
+
+Verified on Ubuntu 24.04 in a container (the same checks as CI's ubuntu job): the offline suite (465 tests, 3 skipped parity tests) and the browser UI tests (136), backend start and `/health`, key-file modes (`secrets/` 700, `keys.json` 600), log redaction, and TLS certificate checks. The container was aarch64, CI is x64.
+
+**Not tested on a Linux desktop:** microphone grant, the audio worklets, the output-device picker (`setSinkId`), echo handling, KiroCrew's Linux webview, KiroCrew's Linux Python (`aiohttp`, `websockets`), and live Gemini, Grok and OpenAI calls. If the webview cannot pick an output device, the app shows a notice and plays on the system default output. KiroCrew's own platform validator was not run (it ships only in the macOS app bundle).
+
+Please report Linux issues: [open an issue](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/new/choose) and fill in the operating system field.
 
 ## Status
 

@@ -38,7 +38,8 @@
   "iconPath": "assets/icon.png",
   "platform": {
     "os": [
-      "macos"
+      "macos",
+      "linux"
     ]
   },
   "permissions": {

@@ -20,7 +20,8 @@ What is planned for Voice Mode, in suggested order. Each item has a GitHub issue
 
 | Item | Issue | Status |
 | --- | --- | --- |
-| Windows and Linux: what blocks them today | [#7](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/7) | planned |
+| Linux (Ubuntu): declared in `app.json`; offline and browser UI tests pass on Ubuntu 24.04 in a container | [#7](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/7) | declared, desktop test pending (microphone, audio, output picker, KiroCrew Linux webview) |
+| Windows: not declared; the key store needs its own design | [#7](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/7) | not started |
 | Host request: a placement option so Talk can sit next to the composer mic | [#8](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/8) | planned |
 
 ## Releases
