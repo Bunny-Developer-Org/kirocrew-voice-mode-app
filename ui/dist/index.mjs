@@ -2,10 +2,10 @@
 // the dashboard import map provides ('react', '@kirocrew/app-sdk'), plus the sibling client.
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAppApi, useNavigate } from '@kirocrew/app-sdk'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.2'
-import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.2'
-import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.2.0+dev.20261207.2'
-import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.2'
+import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.4'
+import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.4'
+import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.2.0+dev.20261207.4'
+import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.4'
 
 clientLog({ module: 'page', event: 'load' })
 
@@ -43,7 +43,7 @@ export default function VoiceModePage() {
   }, [api])
   useEffect(() => { reload() }, [reload])
   // Re-read settings on every tab switch: the test tab may have saved the provider since the page loaded.
-  const tabBtn = (id, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': tab === id, className: 'vm-btn' + (tab === id ? ' primary' : ''), onClick: () => { setTab(id); reload() } }, label)
+  const tabBtn = (id, label) => h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': tab === id, className: 'vm-btn' + (tab === id ? ' primary' : ''), onClick: () => { setTab(id); reload() } }, label)
   return h('div', { style: { padding: 16, overflowY: 'auto', flex: 1, minHeight: 0, color: 'var(--text, inherit)' } },
     h('style', null, SETTINGS_CSS),
     h('h2', { className: 'vm-title' }, 'Voice Mode'),

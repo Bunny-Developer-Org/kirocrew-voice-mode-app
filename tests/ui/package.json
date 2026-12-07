@@ -1,0 +1,15 @@
+{
+  "name": "voice-mode-ui-tests",
+  "private": true,
+  "description": "Browser UI tests for Voice Mode (test tooling only; the app has no build and no node dependencies).",
+  "scripts": {
+    "test": "playwright test",
+    "refresh-tokens": "node refresh-host-tokens.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "axe-core": "4.14.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

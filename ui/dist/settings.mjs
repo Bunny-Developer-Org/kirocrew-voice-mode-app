@@ -7,9 +7,9 @@
 // control on the right, thin dividers, muted helper text under the label, a 36x20 switch for booleans.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.2'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.2'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.2'
+import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.4'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.4'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.4'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', openai: 'OpenAI Realtime', test: 'Test tone' }
@@ -114,15 +114,15 @@ export const CSS = `
 .vm-in,.vm-sel{background:var(--bg-elevated,transparent);color:var(--text,inherit);border:1px solid var(--border,rgba(128,128,128,.5));border-radius:var(--radius-md,6px);padding:6px 10px;font:inherit;font-size:13px;min-width:0;max-width:100%}
 .vm-in:hover,.vm-sel:hover{border-color:var(--border-strong,var(--border,rgba(128,128,128,.5)))}
 .vm-in.sm{width:90px;text-align:right}.vm-in.md{width:180px}.vm-in.key{flex:1 1 200px;font-family:ui-monospace,monospace}
-.vm-in:focus-visible,.vm-sel:focus-visible,.vm-btn:focus-visible,.vm-chk:focus-visible,.vm-sw:focus-visible,.vm-segb:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
+.vm-in:focus-visible,.vm-sel:focus-visible,.vm-btn:focus-visible,.vm-chk:focus-visible,.vm-sw:focus-visible,.vm-segb:focus-visible,.vm-tblwrap:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
 .vm-btn{background:transparent;color:var(--text,inherit);border:1px solid var(--border,rgba(128,128,128,.5));border-radius:var(--radius-md,6px);padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}
 .vm-btn:hover:not(:disabled){background:var(--bg-hover,rgba(128,128,128,.15));border-color:var(--border-strong,var(--border,rgba(128,128,128,.5)));color:var(--text,inherit)}
 .vm-btn:active:not(:disabled){background:var(--bg-hover,rgba(128,128,128,.22))}
-.vm-btn:disabled{opacity:.5;cursor:default}
+.vm-btn:disabled,.vm-btn.primary:disabled{background:var(--bg-hover,transparent);color:var(--muted,inherit);border-color:var(--border,currentColor);cursor:default}
 .vm-btn.primary{background:var(--accent,currentColor);color:var(--accent-fg,#fff);border-color:transparent}
 .vm-btn.primary:hover:not(:disabled),.vm-btn.primary:active:not(:disabled),.vm-btn.primary:focus-visible{background:var(--accent,currentColor);color:var(--accent-fg,#fff);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent-fg,#fff) 35%,transparent)}
-.vm-btn.danger{color:var(--danger-text,var(--danger,#c33))}
-.vm-btn.danger:hover:not(:disabled){background:var(--danger-subtle,var(--bg-hover,rgba(128,128,128,.15)));border-color:var(--danger,currentColor);color:var(--danger-text,var(--danger,#c33))}
+.vm-btn.danger{color:var(--danger-text,color-mix(in srgb,var(--danger,#c33) 55%,var(--text,#000)))}
+.vm-btn.danger:hover:not(:disabled){background:var(--danger-subtle,var(--bg-hover,rgba(128,128,128,.15)));border-color:var(--danger,currentColor);color:var(--danger-text,color-mix(in srgb,var(--danger,#c33) 55%,var(--text,#000)))}
 .vm-sw{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--border-strong,var(--border,rgba(128,128,128,.5)));cursor:pointer;transition:background .15s}
 .vm-sw.on{background:var(--accent,currentColor)}
 .vm-sw:disabled{opacity:.4;cursor:not-allowed}
@@ -137,12 +137,12 @@ export const CSS = `
 .vm-link{background:none;border:0;padding:0;color:var(--accent,inherit);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
 .vm-link:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
 .vm-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid transparent}
-.vm-badge.ok{background:var(--ok-subtle,transparent);color:var(--ok-text,var(--ok,#16a34a));border-color:var(--ok-subtle,currentColor)}
+.vm-badge.ok{background:var(--ok-subtle,transparent);color:var(--ok-text,color-mix(in srgb,var(--ok,#16a34a) 45%,var(--text,#000)));border-color:var(--ok-subtle,currentColor)}
 .vm-badge.off{color:var(--muted,inherit);border-color:var(--border,currentColor)}
 .vm-msg{font-size:13px;padding:8px 12px;border-radius:var(--radius-md,6px);border:1px solid currentColor}
-.vm-msg.err{color:var(--danger-text,var(--danger,#c33));background:var(--danger-subtle,transparent)}
+.vm-msg.err{color:var(--danger-text,color-mix(in srgb,var(--danger,#c33) 55%,var(--text,#000)));background:var(--danger-subtle,transparent)}
 .vm-msg.warn{color:color-mix(in srgb,var(--warn,#a16207) 55%,var(--text,currentColor));background:var(--warn-subtle,transparent);border-color:var(--warn,currentColor)}
-.vm-msg.ok{color:var(--ok-text,var(--ok,#16a34a))}
+.vm-msg.ok{color:var(--ok-text,color-mix(in srgb,var(--ok,#16a34a) 45%,var(--text,#000)))}
 .vm-chk{margin-top:0;width:16px;height:16px;accent-color:var(--accent,auto)}
 .vm-tblwrap{overflow-x:auto}
 .vm-tbl{border-collapse:collapse;width:100%;font-size:13px;min-width:520px}
@@ -150,7 +150,7 @@ export const CSS = `
 .vm-tbl th,.vm-tbl td{padding:6px 10px;border-bottom:1px solid var(--border,rgba(128,128,128,.25));vertical-align:top}
 .vm-est{text-decoration:underline dotted;cursor:help}
 .vm-pre{white-space:pre-wrap;font-size:12px;background:var(--bg-elevated,transparent);border:1px solid var(--border,rgba(128,128,128,.35));border-radius:var(--radius-md,6px);padding:8px;margin:0;overflow:auto}
-.vm-saved:not(:empty){align-self:flex-start;font-size:12px;padding:2px 10px;border-radius:999px;background:var(--ok-subtle,transparent);color:var(--ok-text,var(--ok,#16a34a))}
+.vm-saved:not(:empty){align-self:flex-start;font-size:12px;padding:2px 10px;border-radius:999px;background:var(--ok-subtle,transparent);color:var(--ok-text,color-mix(in srgb,var(--ok,#16a34a) 45%,var(--text,#000)))}
 .vm-title{margin:0;font-size:24px;font-weight:700;letter-spacing:-.01em;color:var(--text-strong,var(--text,inherit))}
 .vm-subtitle{margin:4px 0 14px;font-size:14px;color:var(--muted,inherit)}
 @media (max-width:560px){.vm-row:not(.tog){flex-direction:column;align-items:stretch}.vm-row:not(.tog) .vm-ctl{justify-content:flex-start}.vm-rl{flex-basis:auto}.vm-in.md,.vm-in.sm{width:100%}.vm-in.sm{text-align:left}.vm-sel{width:100%}.vm-seg{display:flex}.vm-segb{flex:1}.vm-row,.vm-pad{padding:12px}}
@@ -396,7 +396,7 @@ function UsagePanel({ api }) {
       link(u.sources.gemini, 'Gemini'), ', ', link(u.sources.grok, 'xAI'), ', ', link(u.sources.openai, 'OpenAI')),
     u.geminiTier === 'free' && h('p', { className: 'vm-sub', style: { padding: 0 } }, 'Gemini key is declared free tier: no charge; the estimate shows paid-tier prices.'),
     keys.length === 0 ? h('p', { className: 'vm-sub', style: { padding: 0 } }, 'No usage recorded yet.') :
-      h('div', { className: 'vm-tblwrap' }, h('table', { className: 'vm-tbl' },
+      h('div', { className: 'vm-tblwrap', tabIndex: 0, role: 'region', 'aria-label': 'Usage per model, scrollable table' }, h('table', { className: 'vm-tbl' },
         h('thead', null, h('tr', null, ['Model', 'Today', 'This month', 'Total'].map((x) => h('th', { key: x, scope: 'col' }, x)))),
         h('tbody', null, keys.map((k) => h('tr', { key: k },
           h('th', { scope: 'row' }, MODEL_LABEL[k] || k),

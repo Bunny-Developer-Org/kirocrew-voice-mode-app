@@ -4,10 +4,10 @@
 // it does not close when you click in the composer, so the confirm card stays visible. No auto-start here.
 import React, { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.2'
+import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.4'
 import { useAppApi, useAppInfo, useNavigate } from '@kirocrew/app-sdk'
-import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.2'
-import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.2'
+import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.4'
+import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.4'
 
 clientLog({ module: 'panel', event: 'load', storeBuild: store.BUILD || 'none' })
 

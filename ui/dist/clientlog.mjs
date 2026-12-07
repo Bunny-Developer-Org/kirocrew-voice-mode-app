@@ -1,7 +1,7 @@
 // Client diagnostics -> backend.log via the signed app route POST /api/clientlog. Small, capped, rate-limited, and it
 // never throws: logging must not be able to break Talk. Fields are build ids, module names, event names, error
 // messages and the first stack frames; never transcripts, keys or session text.
-import { BUILD, PAGE_ID } from './build.mjs?v=0.2.0+dev.20261207.2'
+import { BUILD, PAGE_ID } from './build.mjs?v=0.2.0+dev.20261207.4'
 
 export const MAX_MSG = 200
 export const MAX_FRAMES = 3

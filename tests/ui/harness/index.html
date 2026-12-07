@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Voice Mode UI test harness</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/harness/host-tokens.css">
+<!-- React 18.3.1 is what the KiroCrew host ships; the host hands it to apps through window.__kirocrew_modules. -->
+<script src="/harness/react.umd.js"></script>
+<script src="/harness/react-dom.umd.js"></script>
+<script>
+  // Theme comes from the query string (?theme=light|dark) so a test needs no page script of its own.
+  document.documentElement.setAttribute('data-theme', new URLSearchParams(location.search).get('theme') === 'light' ? 'light' : 'dark')
+  window.__kirocrew_modules = { react: window.React, 'react-dom': window.ReactDOM }
+</script>
+<!-- Same specifiers as the host's import map; the targets are small shims that re-export from window.__kirocrew_modules. -->
+<script type="importmap">{"imports":{"react":"/harness/shim-react.mjs","react-dom/client":"/harness/shim-react-dom-client.mjs","@kirocrew/app-sdk":"/harness/fake-sdk.mjs","@tanstack/react-query":"/harness/fake-query.mjs"}}</script>
+</head>
+<body>
+<!-- Like the host's AppHost: a flex column that gives the page its height; the page scrolls itself. -->
+<div id="root" style="display:flex;flex-direction:column;height:100vh"></div>
+<script type="module">
+  import React from 'react'
+  import { createRoot } from 'react-dom/client'
+  try {
+    const m = await import('/apps/voice-mode/ui/dist/index.mjs')
+    createRoot(document.getElementById('root')).render(React.createElement(m.default))
+    window.__mounted = true
+  } catch (e) { window.__mountError = String(e && e.stack || e); console.error('mount failed', e) }
+</script>
+</body>
+</html>
