@@ -7,9 +7,9 @@
 // control on the right, thin dividers, muted helper text under the label, a 36x20 switch for booleans.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.4'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.4'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.4'
+import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.5'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.5'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.5'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', openai: 'OpenAI Realtime', test: 'Test tone' }
@@ -151,6 +151,9 @@ export const CSS = `
 .vm-est{text-decoration:underline dotted;cursor:help}
 .vm-pre{white-space:pre-wrap;font-size:12px;background:var(--bg-elevated,transparent);border:1px solid var(--border,rgba(128,128,128,.35));border-radius:var(--radius-md,6px);padding:8px;margin:0;overflow:auto}
 .vm-saved:not(:empty){align-self:flex-start;font-size:12px;padding:2px 10px;border-radius:999px;background:var(--ok-subtle,transparent);color:var(--ok-text,color-mix(in srgb,var(--ok,#16a34a) 45%,var(--text,#000)))}
+.vm-callout{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border:1px solid var(--border,rgba(128,128,128,.35));border-radius:var(--radius-md,8px);background:var(--bg-elevated,transparent);color:var(--text,inherit)}
+.vm-callout p{margin:0;flex:1 1 auto;min-width:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.vm-callout-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-top:2px;box-sizing:border-box;border:1px solid var(--accent,currentColor);border-radius:50%;font-size:11px;font-weight:600;line-height:1;color:var(--accent,inherit)}
 .vm-title{margin:0;font-size:24px;font-weight:700;letter-spacing:-.01em;color:var(--text-strong,var(--text,inherit))}
 .vm-subtitle{margin:4px 0 14px;font-size:14px;color:var(--muted,inherit)}
 @media (max-width:560px){.vm-row:not(.tog){flex-direction:column;align-items:stretch}.vm-row:not(.tog) .vm-ctl{justify-content:flex-start}.vm-rl{flex-basis:auto}.vm-in.md,.vm-in.sm{width:100%}.vm-in.sm{text-align:left}.vm-sel{width:100%}.vm-seg{display:flex}.vm-segb{flex:1}.vm-row,.vm-pad{padding:12px}}

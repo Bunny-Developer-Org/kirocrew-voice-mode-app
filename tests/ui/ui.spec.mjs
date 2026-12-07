@@ -179,10 +179,99 @@ for (const theme of THEMES) for (const vp of VIEWPORTS) {
       })
     })
 
+    test.describe('Test voice structure', () => {
+      test.beforeEach(async ({ page }) => { await openPage(page, { theme, tab: 'test' }) })
+
+      test('the intro is a callout with an icon whose text wraps inside it', async ({ page }) => {
+        const c = page.locator('.vm-callout')
+        await expect(c).toBeVisible()
+        await expect(c.locator('.vm-callout-ic')).toBeVisible()
+        const m = await page.evaluate(() => {
+          const box = document.querySelector('.vm-callout'); const p = box && box.querySelector('p')
+          if (!box || !p) return null
+          const b = box.getBoundingClientRect(); const r = p.getBoundingClientRect()
+          return { right: r.right, boxRight: b.right, lines: Math.round(r.height / parseFloat(getComputedStyle(p).lineHeight)), scroll: p.scrollWidth - p.clientWidth }
+        })
+        expect(m, 'callout paragraph').not.toBeNull()
+        expect(m.right).toBeLessThanOrEqual(m.boxRight + 0.5)
+        expect(m.scroll).toBeLessThanOrEqual(1)
+        expect(m.lines, 'text wraps onto several lines').toBeGreaterThan(1)
+      })
+
+      test('provider and conversation are rows in cards, with labels and helper text', async ({ page }) => {
+        await expect(page.locator('.vm-card .vm-row').first()).toBeVisible()
+        await expect(page.getByLabel('Provider', { exact: true })).toBeVisible()
+        expect(await page.locator('.vm-card .vm-row').count()).toBeGreaterThanOrEqual(2)
+        expect(await page.locator('.vm-card .vm-help').count()).toBeGreaterThanOrEqual(2)
+        await expect(page.locator('.vm-card select')).toHaveCount(1)
+        await expect(page.locator('.vm-card').getByRole('button', { name: 'Start' })).toBeVisible()
+      })
+
+      test('the status pill shows Idle and is AA readable', async ({ page }) => {
+        const pill = page.locator('.vm-badge[role=status]')
+        await expect(pill).toHaveText('Idle')
+        const r = await page.evaluate(measureContrast, '.vm-badge[role=status]')
+        expect(r.ratio, `pill ${r.fg} on ${r.bg}`).toBeGreaterThanOrEqual(AA_TEXT)
+      })
+
+      test(`${theme}: callout, cards and pill take their colours from host tokens`, async ({ page }) => {
+        const bg = (sel) => page.evaluate(resolveColor, { sel, prop: 'backgroundColor' })
+        const tok = (name) => page.evaluate(resolveColor, { sel: 'body', prop: 'token:' + name })
+        const bd = (sel) => page.evaluate(resolveColor, { sel, prop: 'borderTopColor' })
+        expect(await bg('.vm-callout'), 'callout background = --bg-elevated').toBe(await tok('bg-elevated'))
+        expect(await bd('.vm-callout'), 'callout border = --border').toBe(await tok('border'))
+        expect(await bg('.vm-card'), 'card background = --card').toBe(await tok('card'))
+        expect(await bd('.vm-card'), 'card border = --border').toBe(await tok('border'))
+        expect(await page.evaluate(resolveColor, { sel: '.vm-callout p', prop: 'color' }), 'callout text = --text').toBe(await tok('text'))
+        expect(await page.evaluate(resolveColor, { sel: '.vm-help', prop: 'color' }), 'helper text = --muted').toBe(await tok('muted'))
+        expect(await page.evaluate(resolveColor, { sel: '.vm-card .vm-btn.primary', prop: 'backgroundColor' }), 'Start = --accent').toBe(await tok('accent'))
+      })
+
+      test(`${theme}: callout text, icon and helper text are AA readable`, async ({ page }) => {
+        for (const sel of ['.vm-callout p', '.vm-callout-ic', '.vm-card .vm-help', '.vm-card .vm-lblline label', '.vm-card .vm-lbl', '.vm-sec > h3']) {
+          const r = await page.evaluate(measureContrast, sel)
+          expect(r, sel).not.toBeNull()
+          expect(r.ratio, `${sel} ${r.fg} on ${r.bg}`).toBeGreaterThanOrEqual(sel === '.vm-callout-ic' ? 3 : AA_TEXT)
+        }
+      })
+
+      test(`${theme}: Start is readable and visibly different in normal, hover, focus and active`, async ({ page }) => {
+        const start = page.locator('.vm-card').getByRole('button', { name: 'Start' })
+        const seen = {}
+        const snap = async (name) => {
+          const r = await page.evaluate(measureContrast, '.vm-card button.primary')
+          expect(r.ratio, `Start ${name} ${r.fg} on ${r.bg}`).toBeGreaterThanOrEqual(AA_TEXT)
+          seen[name] = r
+        }
+        await snap('normal')
+        await start.hover(); await snap('hover')
+        await page.mouse.down(); await snap('active'); await page.mouse.move(0, 0); await page.mouse.up()
+        await start.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await snap('focus')
+        const ring = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.vm-card button.primary')); return c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) >= 2 })
+        expect(ring, 'focus ring on Start').toBe(true)
+      })
+
+      test(`${theme}: Start is readable when disabled (no key)`, async ({ page }) => {
+        await openPage(page, { theme, tab: 'test', keys: 'none' })
+        await expect(page.locator('.vm-card').getByRole('button', { name: 'Start' })).toBeDisabled()
+        const r = await page.evaluate(measureContrast, '.vm-card button.primary')
+        expect(r.ratio, `disabled Start ${r.fg} on ${r.bg}`).toBeGreaterThanOrEqual(AA_TEXT)
+        const off = await page.evaluate(resolveColor, { sel: '.vm-card button.primary', prop: 'backgroundColor' })
+        expect(off, 'disabled Start is not the accent').not.toBe(await page.evaluate(resolveColor, { sel: 'body', prop: 'token:accent' }))
+      })
+
+      test('Start is reachable with Tab and has a visible focus ring', async ({ page }) => {
+        const stops = await tabWalk(page)
+        const start = stops.find((s) => /Start/.test(s.desc))
+        expect(start, 'Start in the tab order: ' + stops.map((s) => s.desc).join(' | ')).toBeTruthy()
+        expect(start.hasOutline || start.hasShadow).toBe(true)
+      })
+    })
+
     test('the tabs switch between Settings and Test voice', async ({ page, errors }) => {
       await openPage(page, { theme })
       await page.getByRole('tab', { name: 'Test voice' }).click()
-      await expect(page.getByLabel('Voice provider')).toBeVisible()
+      await expect(page.getByLabel('Provider', { exact: true })).toBeVisible()
       await expect(page.getByRole('tab', { name: 'Test voice' })).toHaveAttribute('aria-selected', 'true')
       await page.getByRole('tab', { name: 'Settings' }).click()
       await expect(page.locator('.vm-set')).toBeVisible()

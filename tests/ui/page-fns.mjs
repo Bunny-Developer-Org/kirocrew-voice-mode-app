@@ -34,9 +34,7 @@ export function resolveColor({ sel, prop }) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 1
   const cx = cv.getContext('2d', { willReadFrequently: true })
   const conv = (css) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = css; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('') }
-  return conv(prop === 'token:accent' ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-    : prop === 'token:accent-fg' ? getComputedStyle(document.documentElement).getPropertyValue('--accent-fg').trim()
-      : getComputedStyle(el)[prop])
+  return conv(prop.startsWith('token:') ? getComputedStyle(document.documentElement).getPropertyValue('--' + prop.slice(6)).trim() : getComputedStyle(el)[prop])
 }
 
 // Tags every visible control and text pill with data-ut="<n>" and describes it.

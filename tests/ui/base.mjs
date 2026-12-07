@@ -29,7 +29,7 @@ export async function openPage(page, { theme, keys = 'saved', usage = 'rows', ta
   await page.goto(`${ORIGIN}/?${q}`)
   await page.waitForFunction(() => window.__mounted || window.__mountError)
   expect(await page.evaluate(() => window.__mountError || '')).toBe('')
-  await page.locator(tab === 'test' ? '[aria-label="Voice provider"]' : '.vm-set').waitFor()
+  await page.locator(tab === 'test' ? '#vm-test-provider' : '.vm-set').waitFor()
   if (tab === 'settings' && usage === 'rows') await page.locator('.vm-tbl').waitFor()
   // Deterministic: no transitions or animations, so colours are final when measured.
   await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}' })

@@ -2,10 +2,10 @@
 // the dashboard import map provides ('react', '@kirocrew/app-sdk'), plus the sibling client.
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAppApi, useNavigate } from '@kirocrew/app-sdk'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.4'
-import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.4'
-import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.2.0+dev.20261207.4'
-import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.4'
+import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.5'
+import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.5'
+import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.2.0+dev.20261207.5'
+import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.5'
 
 clientLog({ module: 'page', event: 'load' })
 
@@ -17,8 +17,8 @@ export const TEST_INTRO = 'This page tries your API key and microphone. The voic
 function TestVoice({ api, settings, focusKey, navigate }) {
   // The test tab shares the conversation store with the chip popover and the side panel; it adds the provider
   // choice (including the key-less test tone) and the diagnostics readouts (mic, time to first audio, minutes today).
-  return h('div', null,
-    h('p', { className: 'vm-msg', role: 'note', style: { margin: '0 0 12px', color: 'var(--muted, inherit)' } }, TEST_INTRO),
+  return h('div', { className: 'vm-set', style: { gap: 16 } },
+    h('div', { className: 'vm-callout', role: 'note' }, h('span', { className: 'vm-callout-ic', 'aria-hidden': 'true' }, 'i'), h('p', null, TEST_INTRO)),
     h(VoiceControls, { api, sessionKey: focusKey, navigate, compact: false, allowProviderChoice: true }))
 }
 
