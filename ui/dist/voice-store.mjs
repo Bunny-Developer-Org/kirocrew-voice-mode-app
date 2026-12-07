@@ -2,9 +2,9 @@
 // side-panel tab, app page). It is a plain module singleton, so it outlives a popover that unmounts when
 // the owner clicks elsewhere. The mic is released on: Stop, backend `closed` (idle/cap/model request),
 // socket close, route (pathname) change, page hide, or a different session asking for the store.
-import { VoiceClient, apiBase } from './voice-client.mjs?v=0.2.0-20261206.1'
-import { playCue, cueDurationMs } from './cues.mjs?v=0.2.0-20261206.1'
-export { BUILD } from './build.mjs?v=0.2.0-20261206.1'
+import { VoiceClient, apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.6'
+import { playCue, cueDurationMs } from './cues.mjs?v=0.2.0+dev.20261207.6'
+export { BUILD } from './build.mjs?v=0.2.0+dev.20261207.6'
 
 const NAV_POLL_MS = 1000
 const listeners = new Set()
@@ -166,7 +166,7 @@ export function invalidateSettings() { settingsCache = null }
 
 // One source of truth for the default provider: the settings route. The Talk tab saves Gemini/Grok there (so the
 // Settings tab and the Talk chip agree); the key-less test tone is never saved. Returns the fresh settings or null.
-export const SAVED_PROVIDERS = ['gemini', 'grok']
+export const SAVED_PROVIDERS = ['gemini', 'grok', 'openai']
 export async function saveProvider(api, provider) {
   if (!SAVED_PROVIDERS.includes(provider)) return null
   try {

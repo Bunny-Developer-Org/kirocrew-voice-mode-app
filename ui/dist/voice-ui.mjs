@@ -1,7 +1,7 @@
 // Shared voice controls: the session-chip popover, the side-panel tab and the app page's Talk tab all render this.
 // State lives in voice-store.mjs, so closing a popover does not end the conversation.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import * as store from './voice-store.mjs?v=0.2.0-20261206.1'
+import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.6'
 
 const h = React.createElement
 const CONFIRM_DELAY_MS = 1500
@@ -105,14 +105,66 @@ export function VoiceControls({ api, sessionKey = '', navigate, compact = false,
       h('div', null, `No API key set for ${provider}.`),
       h('button', { style: { ...btn, marginTop: 6 }, onClick: openSettings }, 'Open Voice settings'))
   }
+  if (allowProviderChoice) { // app page (Test voice tab): cards and rows in the Settings page style (classes from settings.mjs CSS)
+    const state = v.starting ? 'Connecting…' : active ? (v.status === 'reconnecting' ? 'Reconnecting…' : 'Listening') : 'Idle'
+    const caption = (active ? 'Talk now; the answer plays through your speakers or headset.' : 'Starts a test conversation with the selected provider.') +
+      (v.tool ? ` (tool: ${v.tool})` : '') + (sessionKey ? ` Attached to this session (…${sessionKey.slice(-8)}).` : ' Not attached to a session.')
+    const lbl = (text, id, info) => h('div', { className: 'vm-lblline' }, id ? h('label', { htmlFor: id }, text) : h('span', { className: 'vm-lbl' }, text),
+      info && h('span', { className: 'vm-info', role: 'img', tabIndex: 0, 'aria-label': 'More information: ' + info, 'data-tip': info }, 'i'))
+    const diag = (label, text) => h('div', { className: 'vm-row' }, h('div', { className: 'vm-rl' }, lbl(label), h('p', { className: 'vm-help' }, text)))
+    const hasDiag = v.mic || v.echo || med !== null || v.meter
+    return h('div', { className: 'vm-set' },
+      h('section', { className: 'vm-sec' },
+        h('h3', null, 'Try your voice'),
+        h('div', { className: 'vm-card' },
+          h('div', { className: 'vm-row' },
+            h('div', { className: 'vm-rl' }, lbl('Provider', 'vm-test-provider', 'Saved as the default provider. The test tone is a one-off choice and is not saved.'),
+              h('p', { className: 'vm-help', id: 'vm-test-provider-help' }, 'Which voice service answers in this test.')),
+            h('div', { className: 'vm-ctl' },
+              h('select', { id: 'vm-test-provider', className: 'vm-sel', 'aria-describedby': 'vm-test-provider-help', value: provider, disabled: active,
+                onChange: (e) => { const p = e.target.value; setProvider(p); store.saveProvider(api, p).then((s) => { if (s) setSettings(s) }) } },
+                h('option', { value: 'gemini' }, 'Gemini 4 Live'),
+                h('option', { value: 'grok' }, 'Grok Voice 3.0'),
+                h('option', { value: 'openai' }, 'OpenAI Realtime'),
+                h('option', { value: 'test' }, 'Test tone (no key, not saved)')))),
+          speakers && h('div', { className: 'vm-row tog' },
+            h('div', { className: 'vm-rl' }, lbl('Half-duplex', 'vm-test-hd'), h('p', { className: 'vm-help' }, 'Mutes the microphone while the voice speaks. For speakers without echo cancellation.')),
+            h('div', { className: 'vm-ctl' }, h('input', { id: 'vm-test-hd', type: 'checkbox', className: 'vm-chk', checked: halfDuplex, disabled: active, onChange: (e) => setHalfDuplex(e.target.checked) }))),
+          h('div', { className: 'vm-row' },
+            h('div', { className: 'vm-rl' },
+              h('div', { className: 'vm-lblline' }, h('span', { className: 'vm-lbl' }, 'Conversation'),
+                h('span', { className: 'vm-badge ' + (active ? 'ok' : 'off'), role: 'status', 'aria-live': 'polite' }, state)),
+              h('p', { className: 'vm-help' }, caption)),
+            h('div', { className: 'vm-ctl' },
+              provider === 'test' && active && h('button', { type: 'button', className: 'vm-btn', onClick: () => store.tone() }, 'Play tone'),
+              active
+                ? h('button', { type: 'button', className: 'vm-btn', onClick: () => store.stop('stopped') }, 'Stop')
+                : h('button', { type: 'button', className: 'vm-btn primary', onClick: start, disabled: !keyOk }, 'Start'))),
+          (v.stopReason && !active || v.error || v.notice || v.meter) && h('div', { className: 'vm-pad' },
+            v.stopReason && !active && h('p', { className: 'vm-help' }, `Ended: ${v.stopReason}`),
+            v.error && h('div', { role: 'alert', className: 'vm-msg err' }, v.error),
+            v.notice && h('div', { role: 'status', className: 'vm-help' }, v.notice),
+            v.meter && h('p', { className: 'vm-help' }, `Today: ${v.meter.minutesToday} / ${v.meter.capMinutes} min`)))),
+      v.pending && h(ConfirmCard, { pending: v.pending }),
+      recent.length > 0 && h('section', { className: 'vm-sec' }, h('h3', null, 'Conversation'),
+        h('div', { className: 'vm-card vm-pad' },
+          recent.map((l, i) => h('div', { key: i, className: 'vm-help', style: l.role === 'sent' ? { fontStyle: 'italic' } : null },
+            h('b', null, lineLabel(l)), clip(l.text, 400), l.queued ? ' (queued, the agent is busy)' : '')))),
+      hasDiag && h('section', { className: 'vm-sec' }, h('h3', null, 'Diagnostics'),
+        h('div', { className: 'vm-card' },
+          v.mic && diag('Microphone', `echoCancellation=${v.mic.echoCancellation} noiseSuppression=${v.mic.noiseSuppression} autoGain=${v.mic.autoGainControl} rate=${v.mic.sampleRate}`),
+          v.echo && diag('Uplink', `${v.echo.bytes} bytes / ${v.echo.frames} frames sent to the provider`),
+          med !== null && diag('Time to first audio', `Median ${med} ms over ${v.ttfa.length} (approx., includes the end-of-speech wait)`))))
+  }
   return h('div', { style: compact ? { padding: 10 } : null },
     h('div', { style: row },
       allowProviderChoice && h('select', { value: provider, 'aria-label': 'Voice provider', disabled: active,
-        // Gemini/Grok are saved as the default provider (the Settings tab and the Talk chip use the same value);
+        // Gemini/Grok/OpenAI are saved as the default provider (the Settings tab and the Talk chip use the same value);
         // the test tone is a one-off choice for this page and is not saved.
         onChange: (e) => { const p = e.target.value; setProvider(p); store.saveProvider(api, p).then((s) => { if (s) setSettings(s) }) } },
         h('option', { value: 'gemini' }, 'Gemini 4 Live'),
         h('option', { value: 'grok' }, 'Grok Voice 3.0'),
+        h('option', { value: 'openai' }, 'OpenAI Realtime'),
         h('option', { value: 'test' }, 'Test tone (no key, not saved)')),
       speakers && h('label', null, h('input', { type: 'checkbox', checked: halfDuplex, disabled: active, onChange: (e) => setHalfDuplex(e.target.checked) }), ' half-duplex'),
       active

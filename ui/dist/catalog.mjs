@@ -4,12 +4,15 @@
 //   Gemini voices:    https://aistudio.google.com/docs/speech-generation#prebuilt-voices (documented subset)
 //   Grok languages:   https://docs.grok.com/developers/model-capabilities/audio/voice-agent#supported-languages
 //   Grok voices:      https://docs.grok.com/developers/model-capabilities/audio/text-to-speech#voices
+//   OpenAI voices:    https://developers.openai.com/api/reference/resources/realtime/client-events.md (audio.output.voice)
+//   OpenAI languages: no documented list; ISO 639-1 codes in the transcription format, Polish unverified (see backend/voices.py)
 export const VOICES = {
   gemini: ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus',
     'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
     'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia',
     'Sadaltager', 'Sulafat'],
   grok: ['ara', 'eve', 'leo', 'rex', 'sal'],
+  openai: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'],
 }
 // Tone words from the same doc tables, shown next to the name.
 export const VOICE_NOTES = {
@@ -31,6 +34,8 @@ export const LANGUAGES = {
     'sw', 'sv', 'tg', 'ta', 'te', 'th', 'tn', 'tr', 'tk', 'uk', 'ur', 'uz', 'vi', 'cy', 'fy', 'wo', 'yo', 'zu'],
   grok: ['en', 'ar-EG', 'ar-SA', 'ar-AE', 'bn', 'zh', 'fr', 'de', 'hi', 'id', 'it', 'ja', 'ko', 'pt-BR', 'pt-PT', 'ru',
     'es-MX', 'es-ES', 'tr', 'vi'],
+  openai: ['en', 'pl', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'sv', 'no', 'da', 'fi', 'cs', 'sk', 'uk', 'ru', 'tr', 'ar', 'he',
+    'hi', 'ja', 'ko', 'zh', 'id', 'vi', 'th', 'el', 'hu', 'ro', 'bg'],
 }
 export const MAX_OTHER_LANGUAGES = 3 // backend keeps 4 transcription hints: the default language plus 3 others
 

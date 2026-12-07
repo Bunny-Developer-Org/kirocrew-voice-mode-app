@@ -81,6 +81,37 @@ def gemini_counters(meta: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def openai_counters(usage: dict[str, Any]) -> dict[str, Any]:
+    """Billing counters from one Realtime `response.done.response.usage` (input_token_details / output_token_details).
+
+    `input_tokens` includes the cached ones, so the cached amount is moved out of `input` into `cached`. Output
+    tokens not itemised by modality (reasoning is not itemised in the docs read) are kept as `thoughts`, which the
+    price table bills at the text output rate. Per-response semantics and reasoning accounting are unverified.
+    """
+    out: dict[str, Any] = {"input": {}, "output": {}, "cached": {}}
+    det = usage.get("input_token_details") if isinstance(usage.get("input_token_details"), dict) else {}
+    cached = det.get("cached_tokens_details") if isinstance(det.get("cached_tokens_details"), dict) else {}
+    for src, modality in (("text_tokens", "TEXT"), ("audio_tokens", "AUDIO"), ("image_tokens", "IMAGE")):
+        total, hit = det.get(src), cached.get(src)
+        hit = hit if isinstance(hit, int) and not isinstance(hit, bool) and hit > 0 else 0
+        if isinstance(total, int) and not isinstance(total, bool):
+            _add(out["input"], modality, total - hit)
+        _add(out["cached"], modality, hit)
+    odet = usage.get("output_token_details") if isinstance(usage.get("output_token_details"), dict) else {}
+    for src, modality in (("text_tokens", "TEXT"), ("audio_tokens", "AUDIO")):
+        _add(out["output"], modality, odet.get(src))
+    total_in, total_out = usage.get("input_tokens"), usage.get("output_tokens")
+    if isinstance(total_in, int) and not isinstance(total_in, bool):
+        gap = total_in - sum(out["input"].values()) - sum(out["cached"].values())
+        if gap > 0:
+            out["unclassified_input"] = gap
+    if isinstance(total_out, int) and not isinstance(total_out, bool):
+        gap = total_out - sum(out["output"].values())
+        if gap > 0:
+            out["thoughts"] = gap
+    return out
+
+
 def delta(cur: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
     """cur - base per counter, floored at 0 (for cumulative-per-socket reports)."""
     out: dict[str, Any] = {}

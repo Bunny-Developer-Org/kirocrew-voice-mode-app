@@ -36,11 +36,12 @@ from .providers.base import (
     AudioOut, Closed, GoAway, Interrupted, Provider, ProviderError, Resumable,
     ToolCall, ToolCancel, Transcript, TurnComplete, Usage, model_usage_key,
 )
-from .providers import gemini as _gemini_mod, grok as _grok_mod
+from .providers import gemini as _gemini_mod, grok as _grok_mod, openai as _openai_mod
 from .settings import Settings
 from . import usage as _usage
 
-USAGE_KEYS = {"gemini": model_usage_key("gemini", _gemini_mod.MODEL), "grok": model_usage_key("grok", _grok_mod.MODEL)}
+USAGE_KEYS = {"gemini": model_usage_key("gemini", _gemini_mod.MODEL), "grok": model_usage_key("grok", _grok_mod.MODEL),
+              "openai": model_usage_key("openai", _openai_mod.MODEL)}
 # How Gemini `usageMetadata` is accumulated. "per_turn": add the last report of each turn (Google staff guidance for
 # 3.8 Live, unverified for 4-live). "cumulative": add the delta against the previous report on the same socket.
 # The raw reports are logged once per session so a live session can settle which one is right.
@@ -321,7 +322,7 @@ class VoiceSession:
             self._reset_counters()
             await self._page.send_json({"t": "state", "state": "listening", "provider": "test"})
             return
-        if name not in ("gemini", "grok"):
+        if name not in ("gemini", "grok", "openai"):
             return await self._err("unknown provider")
         if self._settings.minutes_today() >= cfg["dailyCapMinutes"]:
             return await self._err("daily minute cap reached")
@@ -339,7 +340,7 @@ class VoiceSession:
             confirm_relay=bool(cfg["confirmBeforeSending"]), on_relayed=self._on_relayed, on_relay_failed=self._on_relay_failed,
             sleep=self._relay_sleep,
             clock=self._clock,
-            improve=self._make_improve(name, key, cfg["language"]) if focus and cfg["improvePrompts"] else None,
+            improve=self._make_improve(name, self._settings.get_key("anthropic") if name == "openai" else key, cfg["language"]) if focus and cfg["improvePrompts"] else None,
         )
         self._half_duplex = cfg["audioOutput"] == "speakers" and msg.get("halfDuplex") is True
         locked = self.broker.locked
@@ -391,8 +392,10 @@ class VoiceSession:
         except Exception as exc:
             await self._fail_provider(type(exc).__name__)
 
-    def _make_improve(self, provider: str, key: str, language: str) -> Any:
-        """The broker's 'Improve my prompts' hook: owner transcript in, prompt out. Logs no text, only the outcome."""
+    def _make_improve(self, provider: str, key: str | None, language: str) -> Any:
+        """The broker's 'Improve my prompts' hook: owner transcript in, prompt out. Logs no text, only the outcome.
+
+        For the OpenAI provider `key` is the Anthropic key (None when unset: fallback=no_anthropic_key)."""
         async def improve(text: str) -> tuple[str, bool, str]:
             res = await _cleanup.improve(provider, key, text, language, http=self._cleanup_http, clock=self._clock)
             if res.usage_key and res.counters:
@@ -466,6 +469,11 @@ class VoiceSession:
                      json.dumps(numbers, separators=(",", ":"))[:1500])
         if self._mode == "gemini":
             self._pending_usage = raw  # the last report before turnComplete wins
+        elif self._mode == "openai" and self._usage_key:
+            # One `response.done` report per response (per-response semantics unverified). Priced from tokens.
+            counters = _usage.openai_counters(raw)
+            key = self._usage_key
+            self._settings.update_usage(lambda d, day: _usage.add_tokens(d, day, key, counters))
         elif self._usage_key:
             key = self._usage_key
             self._settings.update_usage(lambda d, day: _usage.add_reported(d, day, key, raw))

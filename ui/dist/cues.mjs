@@ -1,7 +1,7 @@
 // Start/end sound cues, generated with WebAudio in the page: no asset download, no external host, CSP-safe.
 // Start = rising two-note chirp, end = falling two-note chirp. Total < 400 ms, peak gain 0.06 (quiet).
 // The cue runs in its OWN short-lived AudioContext, so it never touches the capture or playback graphs.
-import { applySink } from './audio-devices.mjs?v=0.2.0-20261206.1'
+import { applySink } from './audio-devices.mjs?v=0.2.0+dev.20261207.6'
 
 export const CUE_PEAK_GAIN = 0.06
 const NOTE_S = 0.14
