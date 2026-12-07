@@ -5,6 +5,7 @@ All notable changes to Voice Mode are documented in this file. The format follow
 ## [Unreleased]
 
 - docs: README highlights prompt improvement and short spoken summaries near the top.
+- Settings page restyled to match KiroCrew's own Settings pages (issue #5): page title and subtitle, a heading above one rounded card per section, rows with the label and an info icon on the left and the control on the right, switches for on/off settings, segmented choices for provider, key tier and echo handling, and rows that stack at narrow widths. Colours come from the host theme tokens only. No setting, route or backend behaviour changed.
 
 ## [0.2.0] - 2026-12-06
 
