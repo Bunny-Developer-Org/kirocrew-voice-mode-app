@@ -1,6 +1,6 @@
 # Voice Mode for KiroCrew
 
-A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live or Grok Voice). Your words are relayed to the current session as a prompt, cleaned up first, and the voice model speaks short summaries of what the session does.
+A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live, Grok Voice or OpenAI Realtime). Your words are relayed to the current session as a prompt, cleaned up first, and the voice model speaks short summaries of what the session does.
 
 > **Status: early release.** Version 0.2.0 (see the [changelog](CHANGELOG.md)). See [Status](#status) for what has been verified live and what has not.
 
@@ -21,7 +21,7 @@ Click Talk in a session's composer bar and speak. Two things set Voice Mode apar
 1. **Your words become a clear prompt.** What you say is rewritten on the fly before it reaches the session. Fillers ("uhm", "eee"), false starts and greetings are removed, an obvious mishearing is fixed when the intended word is certain, and your meaning, names, paths, numbers and language are kept. **Improve my prompts** is on by default. If the rewrite fails or takes longer than 2.5 s, your exact words are sent instead. The Voice panel shows what was sent ("Sent as: ..." or "(sent as spoken)").
 2. **Short spoken summaries, not read-outs.** When the session's agent finishes, needs an approval, or fails, Voice does not read the output aloud. It says one or two short sentences with what matters (one short sentence for an approval or an error).
 
-*Not yet tested against live Gemini or Grok:* the rewrite and the spoken summaries are read from the code and prompts (`backend/prompt_cleanup.py`, `backend/voice_session.py`). The models' actual wording has not been checked live. See [Status](#status).
+*Not yet tested against live Gemini, Grok or OpenAI:* the rewrite and the spoken summaries are read from the code and prompts (`backend/prompt_cleanup.py`, `backend/voice_session.py`). The models' actual wording has not been checked live. See [Status](#status).
 
 ## How it looks
 
@@ -35,9 +35,9 @@ The Talk button in a KiroCrew session window, in three states:
 
 ## Features
 
-- Realtime two-way voice with **Gemini** (`gemini-4-live`) or **Grok** (`grok-voice-3.0`). Gemini is the default provider.
+- Realtime two-way voice with **Gemini** (`gemini-4-live`), **Grok** (`grok-voice-3.0`) or **OpenAI** (`gpt-realtime-2.1`). Gemini is the default provider. The OpenAI provider is new and has never run against the live API (no key was available): see [Status](#status).
 - **Relay mode.** The voice model does not answer for the session. Your own transcribed utterance becomes the session prompt. The voice model only names a stored utterance (`relay_user_request`); it never supplies prompt text.
-- **Improve my prompts** (Settings, on by default). Before sending, one short call to a small text model of the same provider (Gemini `gemini-3.5-flash-lite`, Grok `grok-4.20-0309-non-reasoning`) turns your spoken words into a clear prompt. It removes fillers and keeps every request, name, path and number. It sees only what you said: no session text, no voice-model output, no history. If it fails or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel then shows "Sent as: ..." or "(sent as spoken)" under your line. Turn it off to always send your words exactly as spoken. Its tokens are counted in the usage estimate.
+- **Improve my prompts** (Settings, on by default). Before sending, one short call to a small text model of the same provider (Gemini `gemini-3.5-flash-lite`, Grok `grok-4.20-0309-non-reasoning`, OpenAI `gpt-4o-mini`) turns your spoken words into a clear prompt. It removes fillers and keeps every request, name, path and number. It sees only what you said: no session text, no voice-model output, no history. If it fails or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel then shows "Sent as: ..." or "(sent as spoken)" under your line. Turn it off to always send your words exactly as spoken. Its tokens are counted in the usage estimate.
 - **Session watcher.** After a relay, the app polls the session and announces when the turn is done, when a tool approval is waiting, or when an error occurs. It only announces approvals and never answers them.
 - **Talk chip** in the session composer (focus-session mode): steers only the session it is attached to, unless "allow other sessions" is on.
 - **Voice panel tab** with the live transcript and send confirmation card.
@@ -69,7 +69,7 @@ Text version:
 ```
 browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend (own process, aiohttp, 127.0.0.1)
         |                                                                   |
- KiroCrew proxy (signed requests)                                           +--> Gemini / Grok realtime WebSocket (wss)
+ KiroCrew proxy (signed requests)                                           +--> Gemini / Grok / OpenAI realtime WebSocket (wss)
                                                                             +--> KiroCrew gateway chat API
 ```
 
@@ -80,13 +80,13 @@ browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend 
 - `backend/broker.py`: voice tool surface. Session text is scrubbed, clipped and fenced before the model sees it.
 - `backend/relay.py`, `backend/watcher.py`: relay of the owner's transcript and the post-relay watcher.
 - `backend/voice_session.py`: page-to-provider audio pump, idle and daily-cap watchdog, test-tone mode.
-- `backend/providers/`: Gemini and Grok adapters. `backend/settings.py`, `usage.py`, `pricing.py`: config, keys, usage.
+- `backend/providers/`: Gemini, Grok and OpenAI adapters. `backend/settings.py`, `usage.py`, `pricing.py`: config, keys, usage.
 - `ui/dist/`: hand-written ES modules, session chip, capture and playback audio worklets.
 
 ## Requirements
 
 - KiroCrew 0.15.0 or newer (`minKiroCrewVersion` in `app.json`), macOS (`platform.os`).
-- A Gemini API key and/or a Grok (xAI) API key.
+- A Gemini API key, a Grok (xAI) API key and/or an OpenAI API key.
 - A microphone. A headset is recommended (see Status for speakers).
 - For the tests: Python 3 with `aiohttp` (the Python bundled with KiroCrew has it).
 
@@ -103,12 +103,12 @@ Run the install from a copy outside a temporary directory. KiroCrew asks for con
 
 Open the app's Settings page in the dashboard.
 
-- **API keys.** Paste a Gemini and/or Grok key. Keys are write-only: the API returns only whether a key is set and its last four characters. They are stored in `secrets/keys.json` (mode 0600) under the app data directory, which KiroCrew masks from agent shells.
+- **API keys.** Paste a Gemini, Grok and/or OpenAI key. Keys are write-only: the API returns only whether a key is set and its last four characters. They are stored in `secrets/keys.json` (mode 0600) under the app data directory, which KiroCrew masks from agent shells.
 - **Settings** (defaults in `backend/settings.py`):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `provider` | `gemini` | `gemini` or `grok` |
+| `provider` | `gemini` | `gemini`, `grok` or `openai` |
 | `language` | `en-US` | Default spoken language (picked by name in Settings) |
 | `transcriptionLanguages` | `["pl-PL"]` | Extra input-transcription language hints. Empty means automatic detection |
 | `followSpokenLanguage` | `true` | Follow the language you speak |
@@ -116,7 +116,7 @@ Open the app's Settings page in the dashboard.
 | `allowOtherSessions` | `false` | Let the Talk chip steer sessions other than its own |
 | `audioOutput` | `headset` | Echo handling: `headset` or `speakers` |
 | `outputDeviceId` | empty | Speaker / output device (empty is the system default) |
-| `voiceName` | empty | Voice per provider (`gemini`, `grok`); empty is the provider default |
+| `voiceName` | empty | Voice per provider (`gemini`, `grok`, `openai`); empty is the provider default |
 | `soundCues` | `true` | Start and end tones |
 | `greeting` | `true` | Spoken greeting on a fresh start |
 | `idleMinutes` | `3` | Stop after this much silence (1 to 30) |
@@ -128,7 +128,7 @@ Open the app's Settings page in the dashboard.
 
 ## Usage
 
-0. Open the Voice Mode app page. It opens on **Settings**, with a short Getting started list until a key is saved: add a Gemini or Grok key, then pick the provider and your languages. The **Test voice** tab tries your key and microphone. The voice there is not connected to a session and answers on its own.
+0. Open the Voice Mode app page. It opens on **Settings**, with a short Getting started list until a key is saved: add a Gemini, Grok or OpenAI key, then pick the provider and your languages. The **Test voice** tab tries your key and microphone. The voice there is not connected to a session and answers on its own.
 1. Open a KiroCrew session and click **Talk** in the composer, or open the **Voice** panel tab.
 2. Speak. Your utterance is transcribed and sent to the session as the prompt.
 3. The voice model gives a short spoken summary and announces when the turn finishes, when an approval is waiting, or on error. Approve in the dashboard yourself.
@@ -158,7 +158,8 @@ Do not commit screenshots that show real session content or key fragments.
 An early release: the main flow works live, several paths are covered only by offline tests.
 
 - **Verified live:** Gemini relay (speech to session prompt and steering) works against a real KiroCrew install.
-- **Unverified live:** recent Grok adapter changes, speaker output (echo handling), mid-session language switching, the Gemini and Grok session time limits, and the usage-counter semantics (per turn or cumulative). These paths are covered only by offline tests with fake sockets.
+- **OpenAI Realtime, unverified live:** the whole provider (new, offline tests only): the `gpt-live-transcribe` input transcription inside a speech-to-speech session, Polish speech and transcription, 16 to 24 kHz uplink resampling, the session length limit, and per-response usage accounting. Heads-up: the prompt-cleanup model `gpt-4o-mini` is marked deprecated by OpenAI, shutdown 2027-01-14; see [CHANGELOG.md](CHANGELOG.md).
+- **Unverified live:** recent Grok adapter changes, speaker output (echo handling), mid-session language switching, the Gemini, Grok and OpenAI session time limits, and the usage-counter semantics (per turn or cumulative). These paths are covered only by offline tests with fake sockets.
 - Gateway slot response shapes are not documented by KiroCrew, so the normalizers read defensively.
 - The price table in `backend/pricing.py` is dated 2026-12-04 and flagged stale after 60 days.
 - A KiroCrew app POST to `/api/chat` while a session is busy is queued, not a steer.

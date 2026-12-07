@@ -4,6 +4,15 @@ All notable changes to Voice Mode are documented in this file. The format follow
 
 ## [Unreleased]
 
+- **OpenAI Realtime as a third provider** (`gpt-realtime-2.1`, one API key, same features as Gemini and Grok): duplex voice, relay of your words, short spoken summaries, Improve my prompts, usage estimate, redacted logging. New and **not yet tested against the live OpenAI API** (no key was available); the adapter is checked against recorded-shape event sequences on a fake socket.
+  - Audio: the page sends 16 kHz, OpenAI accepts only 24 kHz PCM input, so the backend resamples (linear, 3:2). Output is 24 kHz as before.
+  - Input transcription uses `gpt-live-transcribe` with your language and the other languages you speak as hints (`languages`; the older `whisper-1` and `gpt-4o-transcribe` are deprecated by OpenAI). If OpenAI refuses the hint, the backend retries once without it.
+  - Turns: server VAD; the owner's speech interrupts the answer and the cancelled answer's late audio is dropped. A tool answer or a session summary asks for a response only when nothing is playing and no response is open, so OpenAI's "already has an active response" error does not cause silence.
+  - Voices: the 10 documented ones (default `marin`). Languages: OpenAI documents no list, so the picker offers 30 common ISO 639-1 codes, Polish included but unverified.
+  - Usage is priced from `response.done` tokens (audio $32 in / $64 out per 1M, text $4 / $24, cached $0.40, fetched 2026-12-07). Cached tokens are now priced when a model lists a cached price.
+  - Improve my prompts for OpenAI uses `gpt-4o-mini` over Chat Completions. OpenAI marks that model deprecated with shutdown on 2027-01-14 (replacement `gpt-6-luna`, a reasoning model whose latency inside the 2.5 s limit is unchecked). Switch `OPENAI_MODEL` in `backend/prompt_cleanup.py` before then.
+  - Errors name the class and OpenAI's `type` and `code` token; connect failures name the exception class and HTTP status.
+  - Limits: no `conversation.item.truncate` on interruption (the page does not report played milliseconds), and no session resume (a reconnect starts a fresh OpenAI session).
 - docs: README highlights prompt improvement and short spoken summaries near the top.
 - Settings page restyled to match KiroCrew's own Settings pages (issue #5): page title and subtitle, a heading above one rounded card per section, rows with the label and an info icon on the left and the control on the right, switches for on/off settings, segmented choices for provider, key tier and echo handling, and rows that stack at narrow widths. Colours come from the host theme tokens only. No setting, route or backend behaviour changed.
 
