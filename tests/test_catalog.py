@@ -26,16 +26,17 @@ class VoiceNameSettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         c = self.s.get_config()
-        self.assertEqual(c["voiceName"], {"gemini": "", "grok": ""})
+        self.assertEqual(c["voiceName"], {"gemini": "", "grok": "", "openai": ""})
         self.assertEqual(c["outputDeviceId"], "")
 
     def test_documented_voices_are_accepted_and_canonicalised(self):
         c = self.s.update_config({"voiceName": {"gemini": "kore", "grok": "EVE"}})
-        self.assertEqual(c["voiceName"], {"gemini": "Kore", "grok": "eve"})
-        self.assertEqual(self.s.update_config({"voiceName": {"grok": ""}})["voiceName"], {"gemini": "", "grok": ""})
+        self.assertEqual(c["voiceName"], {"gemini": "Kore", "grok": "eve", "openai": ""})
+        self.assertEqual(self.s.update_config({"voiceName": {"grok": ""}})["voiceName"], {"gemini": "", "grok": "", "openai": ""})
+        self.assertEqual(self.s.update_config({"voiceName": {"openai": "MARIN"}})["voiceName"], {"gemini": "", "grok": "", "openai": "marin"})
 
     def test_unknown_voice_or_provider_is_refused(self):
-        for bad in ({"gemini": "Nobody"}, {"grok": "Kore"}, {"openai": "alloy"}, "Kore", {"gemini": 3}):
+        for bad in ({"gemini": "Nobody"}, {"grok": "Kore"}, {"openai": "Kore"}, {"azure": "alloy"}, "Kore", {"gemini": 3}):
             with self.assertRaises(SettingsError, msg=repr(bad)):
                 self.s.update_config({"voiceName": bad})
 
@@ -48,11 +49,11 @@ class VoiceNameSettingsTests(unittest.TestCase):
 
     def test_old_free_text_voice_migrates_only_where_documented(self):
         (Path(self.tmp.name) / "config.json").write_text(json.dumps({"voice": "Kore"}))
-        self.assertEqual(self.s.get_config()["voiceName"], {"gemini": "Kore", "grok": ""})
+        self.assertEqual(self.s.get_config()["voiceName"], {"gemini": "Kore", "grok": "", "openai": ""})
         (Path(self.tmp.name) / "config.json").write_text(json.dumps({"voice": "eve"}))
-        self.assertEqual(self.s.get_config()["voiceName"], {"gemini": "", "grok": "eve"})
+        self.assertEqual(self.s.get_config()["voiceName"], {"gemini": "", "grok": "eve", "openai": ""})
         (Path(self.tmp.name) / "config.json").write_text(json.dumps({"voice": "Kore", "voiceName": {"gemini": "Puck"}}))
-        self.assertEqual(self.s.get_config()["voiceName"], {"gemini": "Puck", "grok": ""}, "an explicit voiceName wins")
+        self.assertEqual(self.s.get_config()["voiceName"], {"gemini": "Puck", "grok": "", "openai": ""}, "an explicit voiceName wins")
 
     def test_session_uses_the_provider_voice(self):
         src = (ROOT / "backend" / "voice_session.py").read_text()

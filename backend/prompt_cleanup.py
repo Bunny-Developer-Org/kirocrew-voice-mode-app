@@ -13,7 +13,14 @@ Models (checked 2026-12-06):
   * Grok: `grok-4.20-0309-non-reasoning`, the cheapest listed text model, non-reasoning for latency,
     $1.25 / 1M input, $2.50 / 1M output (https://docs.grok.com/developers/models), chat completions
     (https://docs.grok.com/developers/rest-api-reference/inference/chat).
-Neither has been called live from here; request and response shapes follow the docs and are unverified until the
+  * OpenAI: `gpt-4o-mini` (chosen by the owner), non-reasoning, $0.15 / 1M input, $0.60 / 1M output, chat completions
+    (https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create.md,
+    pricing https://developers.openai.com/api/docs/pricing.md, read 2026-12-07). The models page marks gpt-4o-mini
+    Deprecated, shutdown 2027-01-14, replacement `gpt-6-luna`
+    (https://developers.openai.com/api/docs/deprecations.md): change OPENAI_MODEL before that date. gpt-6-luna is a
+    reasoning model (default effort medium; Chat Completions needs `reasoning_effort` set), so its latency inside the 2.5 s
+    timeout is unverified and it is not the default.
+None has been called live from here; request and response shapes follow the docs and are unverified until the
 owner's first live run (the log line says rewritten=yes/no and the fallback reason class).
 """
 
@@ -29,9 +36,11 @@ from .relay import clean_transcript
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GROK_MODEL = "grok-4.20-0309-non-reasoning"
-MODELS = {"gemini": GEMINI_MODEL, "grok": GROK_MODEL}
+OPENAI_MODEL = "gpt-4o-mini"  # deprecated, shutdown 2027-01-14: see the module docstring
+MODELS = {"gemini": GEMINI_MODEL, "grok": GROK_MODEL, "openai": OPENAI_MODEL}
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 GROK_URL = "https://api.x.ai/v1/chat/completions"
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 TIMEOUT_SECONDS = 2.5
 MAX_GROWTH = 4  # output longer than 4x the transcript is not a rewrite
 MAX_OUTPUT_TOKENS = 512
@@ -79,6 +88,13 @@ def _request(provider: str, key: str, text: str, language: str) -> tuple[str, di
             "systemInstruction": {"parts": [{"text": SYSTEM}]},
             "contents": [{"role": "user", "parts": [{"text": _user_message(text, language)}]}],
             "generationConfig": {"temperature": 0, "maxOutputTokens": MAX_OUTPUT_TOKENS},
+        })
+    if provider == "openai":
+        return (OPENAI_URL, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, {
+            "model": OPENAI_MODEL,
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": _user_message(text, language)}],
+            "temperature": 0,
+            "max_completion_tokens": MAX_OUTPUT_TOKENS,
         })
     return (GROK_URL, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, {
         "model": GROK_MODEL,

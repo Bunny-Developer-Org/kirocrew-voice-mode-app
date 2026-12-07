@@ -36,11 +36,12 @@ from .providers.base import (
     AudioOut, Closed, GoAway, Interrupted, Provider, ProviderError, Resumable,
     ToolCall, ToolCancel, Transcript, TurnComplete, Usage, model_usage_key,
 )
-from .providers import gemini as _gemini_mod, grok as _grok_mod
+from .providers import gemini as _gemini_mod, grok as _grok_mod, openai as _openai_mod
 from .settings import Settings
 from . import usage as _usage
 
-USAGE_KEYS = {"gemini": model_usage_key("gemini", _gemini_mod.MODEL), "grok": model_usage_key("grok", _grok_mod.MODEL)}
+USAGE_KEYS = {"gemini": model_usage_key("gemini", _gemini_mod.MODEL), "grok": model_usage_key("grok", _grok_mod.MODEL),
+              "openai": model_usage_key("openai", _openai_mod.MODEL)}
 # How Gemini `usageMetadata` is accumulated. "per_turn": add the last report of each turn (Google staff guidance for
 # 3.8 Live, unverified for 4-live). "cumulative": add the delta against the previous report on the same socket.
 # The raw reports are logged once per session so a live session can settle which one is right.
@@ -321,7 +322,7 @@ class VoiceSession:
             self._reset_counters()
             await self._page.send_json({"t": "state", "state": "listening", "provider": "test"})
             return
-        if name not in ("gemini", "grok"):
+        if name not in ("gemini", "grok", "openai"):
             return await self._err("unknown provider")
         if self._settings.minutes_today() >= cfg["dailyCapMinutes"]:
             return await self._err("daily minute cap reached")
@@ -466,6 +467,11 @@ class VoiceSession:
                      json.dumps(numbers, separators=(",", ":"))[:1500])
         if self._mode == "gemini":
             self._pending_usage = raw  # the last report before turnComplete wins
+        elif self._mode == "openai" and self._usage_key:
+            # One `response.done` report per response (per-response semantics unverified). Priced from tokens.
+            counters = _usage.openai_counters(raw)
+            key = self._usage_key
+            self._settings.update_usage(lambda d, day: _usage.add_tokens(d, day, key, counters))
         elif self._usage_key:
             key = self._usage_key
             self._settings.update_usage(lambda d, day: _usage.add_reported(d, day, key, raw))

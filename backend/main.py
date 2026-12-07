@@ -42,6 +42,7 @@ from backend.gateway import GatewayClient, slot_key
 from backend.providers.base import Provider, websockets_connector
 from backend.providers.gemini import GeminiProvider
 from backend.providers.grok import GrokProvider
+from backend.providers.openai import OpenAIProvider
 from backend.settings import APP_NAME, Settings, SettingsError
 from backend.voice_session import VoiceSession
 
@@ -51,13 +52,17 @@ CTX_KEY: "web.AppKey[Ctx]" = web.AppKey("ctx", object)
 MAX_BODY = 64 * 1024
 REPLACED_CLOSE_CODE = 4001
 WS_MAX_MSG = 64 * 1024
-VENDOR_HOSTS = ("generativelanguage.googleapis.com", "api.x.ai")
+VENDOR_HOSTS = ("generativelanguage.googleapis.com", "api.x.ai", "api.openai.com")
 
 
 def build_provider(name: str, *, api_key: str, instructions_for: Any, tools: list[dict[str, Any]],
                    language: str, voice: str, transcription_languages: list[str] | None = None) -> Provider:
     if name == "gemini":
         return GeminiProvider(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,
+                              tools=tools, language=language, voice=voice,
+                              transcription_languages=transcription_languages)
+    if name == "openai":
+        return OpenAIProvider(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,
                               tools=tools, language=language, voice=voice,
                               transcription_languages=transcription_languages)
     return GrokProvider(api_key=api_key, connector=websockets_connector, instructions_for=instructions_for,

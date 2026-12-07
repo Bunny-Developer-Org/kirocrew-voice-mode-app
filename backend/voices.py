@@ -7,6 +7,11 @@ Gemini 4 Live
     The Live capabilities page says gemini-4-live accepts the extended library (2,000+ prebuilt voices, listed only
     through GET /v1beta/voices with a key), so this is the documented subset, not every voice Live accepts.
     Default voice when none is set: Zephyr (capabilities page); this app has always sent Kore when empty.
+OpenAI Realtime (gpt-realtime-2.1)
+  * Voices: https://developers.openai.com/api/reference/resources/realtime/client-events.md (`audio.output.voice`):
+    alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin, cedar; "We recommend marin and cedar". The voice cannot
+    change once the model has answered with audio. Custom voice ids exist and are not offered.
+  * Languages: no documented list, see OPENAI_LANGUAGES.
 Grok Voice 3.0
   * Languages: https://docs.grok.com/developers/model-capabilities/audio/voice-agent#supported-languages
     (Polish is not listed; the page says other languages work "with varying degrees of accuracy").
@@ -23,7 +28,8 @@ GEMINI_VOICES = (
     "Sadaltager", "Sulafat",
 )
 GROK_VOICES = ("ara", "eve", "leo", "rex", "sal")
-VOICES = {"gemini": GEMINI_VOICES, "grok": GROK_VOICES}
+OPENAI_VOICES = ("alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar")
+VOICES = {"gemini": GEMINI_VOICES, "grok": GROK_VOICES, "openai": OPENAI_VOICES}
 
 GEMINI_LANGUAGES = (
     "af", "ak", "sq", "am", "ar", "hy", "as", "az", "eu", "be", "bn", "bs", "bg", "my", "ca", "ceb", "zh-Hans",
@@ -37,7 +43,14 @@ GROK_LANGUAGES = (
     "en", "ar-EG", "ar-SA", "ar-AE", "bn", "zh", "fr", "de", "hi", "id", "it", "ja", "ko", "pt-BR", "pt-PT", "ru",
     "es-MX", "es-ES", "tr", "vi",
 )
-LANGUAGES = {"gemini": GEMINI_LANGUAGES, "grok": GROK_LANGUAGES}
+# OpenAI publishes no list of languages for gpt-realtime-2.1 or for its input transcription (checked 2026-12-07). The
+# transcription guide only says ISO 639-1 codes are accepted and unsupported ones are rejected. This is a short list of
+# widely spoken codes in that format, NOT a documented support list; Polish ("pl") is in it but unverified.
+OPENAI_LANGUAGES = (
+    "en", "pl", "de", "fr", "es", "it", "pt", "nl", "sv", "no", "da", "fi", "cs", "sk", "uk", "ru", "tr", "ar", "he",
+    "hi", "ja", "ko", "zh", "id", "vi", "th", "el", "hu", "ro", "bg",
+)
+LANGUAGES = {"gemini": GEMINI_LANGUAGES, "grok": GROK_LANGUAGES, "openai": OPENAI_LANGUAGES}
 
 
 def canonical_voice(provider: str, name: str) -> str | None:

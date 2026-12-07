@@ -108,11 +108,12 @@ export function VoiceControls({ api, sessionKey = '', navigate, compact = false,
   return h('div', { style: compact ? { padding: 10 } : null },
     h('div', { style: row },
       allowProviderChoice && h('select', { value: provider, 'aria-label': 'Voice provider', disabled: active,
-        // Gemini/Grok are saved as the default provider (the Settings tab and the Talk chip use the same value);
+        // Gemini/Grok/OpenAI are saved as the default provider (the Settings tab and the Talk chip use the same value);
         // the test tone is a one-off choice for this page and is not saved.
         onChange: (e) => { const p = e.target.value; setProvider(p); store.saveProvider(api, p).then((s) => { if (s) setSettings(s) }) } },
         h('option', { value: 'gemini' }, 'Gemini 4 Live'),
         h('option', { value: 'grok' }, 'Grok Voice 3.0'),
+        h('option', { value: 'openai' }, 'OpenAI Realtime'),
         h('option', { value: 'test' }, 'Test tone (no key, not saved)')),
       speakers && h('label', null, h('input', { type: 'checkbox', checked: halfDuplex, disabled: active, onChange: (e) => setHalfDuplex(e.target.checked) }), ' half-duplex'),
       active

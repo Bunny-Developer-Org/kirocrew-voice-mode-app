@@ -14,7 +14,7 @@ if (process.argv[2] === '--dump') {
 assert.equal(cat.languageName('pl'), 'Polish')
 assert.equal(cat.languageName('en-US'), 'English (United States)')
 assert.equal(cat.languageName('zh-Hans'), 'Chinese (Simplified)')
-for (const p of ['gemini', 'grok']) {
+for (const p of ['gemini', 'grok', 'openai']) {
   for (const o of cat.languageOptions(p)) assert.ok(o.name && o.name !== o.code, `${p} ${o.code} has a name`)
 }
 // migration of stored codes onto each provider's list
@@ -22,6 +22,8 @@ assert.equal(cat.matchLanguage('en-US', 'gemini'), 'en-US')
 assert.equal(cat.matchLanguage('pl-PL', 'gemini'), 'pl')
 assert.equal(cat.matchLanguage('en-US', 'grok'), 'en')
 assert.equal(cat.matchLanguage('pl-PL', 'grok'), '', 'Polish is not documented for Grok')
+assert.equal(cat.matchLanguage('pl-PL', 'openai'), 'pl')
+assert.equal(cat.matchLanguage('en-US', 'openai'), 'en')
 assert.equal(cat.matchLanguage('es', 'grok'), 'es-MX', 'base match picks the first regional entry')
 // other-languages toggle: cap, no duplicates, never the default language
 let o = cat.toggleOther([], 'pl', true, 'en-US')
@@ -33,6 +35,7 @@ assert.deepEqual(cat.toggleOther(['en-US'], 'pl', true, 'en-US'), ['pl'], 'the d
 // voices
 assert.equal(cat.voiceOptions('grok')[1].label, 'Eve (energetic and upbeat)')
 assert.ok(cat.voiceOptions('gemini').some((v) => v.id === 'Kore'))
+assert.deepEqual(cat.voiceOptions('openai').map((v) => v.id).slice(-2), ['marin', 'cedar'])
 
 // devices: list, labels after a grant, sink apply / unsupported / fallback
 const fakeMd = (labelled) => ({

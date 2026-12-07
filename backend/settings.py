@@ -26,7 +26,7 @@ from typing import Any
 from .voices import VOICES, canonical_voice
 
 APP_NAME = "voice-mode"
-PROVIDERS = ("gemini", "grok")
+PROVIDERS = ("gemini", "grok", "openai")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_\-\.]{16,400}$")
 _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$")
 
@@ -45,7 +45,7 @@ DEFAULTS: dict[str, Any] = {
     "allowOtherSessions": False,  # Talk chip (focus mode) steers ONLY its own session unless this is on
     "audioOutput": "headset",  # headset | speakers
     "voice": "",  # legacy free-text voice (before 0.1.1); migrated into voiceName, kept for older configs
-    "voiceName": {"gemini": "", "grok": ""},  # per provider; "" = provider default; validated against voices.py
+    "voiceName": {"gemini": "", "grok": "", "openai": ""},  # per provider; "" = provider default; validated against voices.py
     "outputDeviceId": "",  # page playback device (MediaDeviceInfo.deviceId); "" = system default
     "idleMinutes": 3,
     "dailyCapMinutes": 60,

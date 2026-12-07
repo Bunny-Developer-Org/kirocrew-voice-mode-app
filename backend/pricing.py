@@ -6,6 +6,10 @@ Prices fetched 2026-12-04:
     No cached-input price is listed, so cached tokens are "price unknown".
   * grok-voice-3.0 speech-to-speech: $0.08 per minute: https://docs.grok.com/developers/models ("Voice Pricing").
     The "$0.004 / text input" line has no stated unit and is left out.
+  * gpt-realtime-2.1, per 1M tokens (fetched 2026-12-07): https://developers.openai.com/api/docs/pricing.md
+    audio in 32.00 / cached 0.40 / out 64.00; text in 4.00 / cached 0.40 / out 24.00; image in 5.00 / cached 0.50.
+    gpt-4o-mini (prompt cleanup): text in 0.15 / out 0.60. gpt-4o-mini is marked Deprecated, shutdown 2027-01-14
+    (https://developers.openai.com/api/docs/deprecations.md), replacement gpt-6-luna.
 
 Rule: an unknown model, modality or counter is reported as "price unknown"; no number is guessed for it.
 """
@@ -20,13 +24,15 @@ STALE_AFTER_DAYS = 60
 SOURCES = {
     "gemini": "https://aistudio.google.com/docs/models/gemini-4-live#pricing",
     "grok": "https://docs.grok.com/developers/models",
+    "openai": "https://developers.openai.com/api/docs/pricing",
 }
 VENDOR_USAGE_PAGES = {
     "gemini": "https://aistudio.google.com/usage",
     "grok": "https://console.x.ai",
+    "openai": "https://platform.openai.com/usage",
 }
 ESTIMATE_TOOLTIP = (
-    "Estimate computed locally from vendor-reported tokens (Gemini) or connection minutes (Grok) and the price "
+    "Estimate computed locally from vendor-reported tokens (Gemini, OpenAI) or connection minutes (Grok) and the price "
     f"table dated {PRICES_CHECKED}. Not your vendor bill."
 )
 
@@ -36,6 +42,13 @@ MODELS: dict[str, dict[str, Any]] = {
         "input_per_m": {"TEXT": 0.75, "AUDIO": 3.00, "IMAGE": 1.00, "VIDEO": 1.00},
         "output_per_m": {"TEXT": 4.50, "AUDIO": 12.00},
         "source": SOURCES["gemini"],
+    },
+    "openai/gpt-realtime-2.1": {
+        "basis": "tokens",
+        "input_per_m": {"TEXT": 4.00, "AUDIO": 32.00, "IMAGE": 5.00},
+        "output_per_m": {"TEXT": 24.00, "AUDIO": 64.00},
+        "cached_per_m": {"TEXT": 0.40, "AUDIO": 0.40, "IMAGE": 0.50},
+        "source": SOURCES["openai"],
     },
     "grok/grok-voice-3.0": {
         "basis": "minutes",
@@ -48,6 +61,12 @@ MODELS: dict[str, dict[str, Any]] = {
         "input_per_m": {"TEXT": 0.30},
         "output_per_m": {"TEXT": 2.50},
         "source": "https://aistudio.google.com/docs/models/gemini-3.5-flash-lite#pricing",
+    },
+    "openai/gpt-4o-mini": {
+        "basis": "tokens",
+        "input_per_m": {"TEXT": 0.15},
+        "output_per_m": {"TEXT": 0.60},
+        "source": SOURCES["openai"],
     },
     "grok/grok-4.20-0309-non-reasoning": {
         "basis": "tokens",
@@ -94,8 +113,16 @@ def cost(model_key: str, counters: dict[str, Any]) -> dict[str, Any]:
     if thoughts:  # billed at the text output rate (Google staff answer, see research; unverified for 4-live)
         usd += thoughts * table["output_per_m"]["TEXT"] / 1_000_000
         priced = True
-    if _nonzero(tokens.get("cached")):
-        unknown.append("cached input")
+    cached_rates = table.get("cached_per_m")
+    for modality, n in (tokens.get("cached") or {}).items():
+        if not n:
+            continue
+        if cached_rates and modality in cached_rates:
+            usd += n * cached_rates[modality] / 1_000_000
+            priced = True
+        else:
+            unknown.append("cached input")
+            break
     return {"usd": round(usd, 6) if priced else None, "unknown": unknown, "basis": "tokens"}
 
 

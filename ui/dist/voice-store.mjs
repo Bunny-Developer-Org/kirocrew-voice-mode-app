@@ -166,7 +166,7 @@ export function invalidateSettings() { settingsCache = null }
 
 // One source of truth for the default provider: the settings route. The Talk tab saves Gemini/Grok there (so the
 // Settings tab and the Talk chip agree); the key-less test tone is never saved. Returns the fresh settings or null.
-export const SAVED_PROVIDERS = ['gemini', 'grok']
+export const SAVED_PROVIDERS = ['gemini', 'grok', 'openai']
 export async function saveProvider(api, provider) {
   if (!SAVED_PROVIDERS.includes(provider)) return null
   try {
