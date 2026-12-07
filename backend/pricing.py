@@ -32,6 +32,7 @@ VENDOR_USAGE_PAGES = {
     "gemini": "https://aistudio.google.com/usage",
     "grok": "https://console.x.ai",
     "openai": "https://platform.openai.com/usage",
+    "anthropic": "https://platform.claude.com/usage",
 }
 ESTIMATE_TOOLTIP = (
     "Estimate computed locally from vendor-reported tokens (Gemini, OpenAI) or connection minutes (Grok) and the price "

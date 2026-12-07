@@ -2,10 +2,10 @@
 // the dashboard import map provides ('react', '@kirocrew/app-sdk'), plus the sibling client.
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAppApi, useNavigate } from '@kirocrew/app-sdk'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.5'
-import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.5'
-import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.2.0+dev.20261207.5'
-import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.5'
+import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.6'
+import { VoiceControls } from './voice-ui.mjs?v=0.2.0+dev.20261207.6'
+import { Settings, CSS as SETTINGS_CSS } from './settings.mjs?v=0.2.0+dev.20261207.6'
+import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.6'
 
 clientLog({ module: 'page', event: 'load' })
 

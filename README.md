@@ -37,7 +37,7 @@ The Talk button in a KiroCrew session window, in three states:
 
 - Realtime two-way voice with **Gemini** (`gemini-4-live`), **Grok** (`grok-voice-3.0`) or **OpenAI** (`gpt-realtime-2.1`). Gemini is the default provider. The OpenAI provider is new and has never run against the live API (no key was available): see [Status](#status).
 - **Relay mode.** The voice model does not answer for the session. Your own transcribed utterance becomes the session prompt. The voice model only names a stored utterance (`relay_user_request`); it never supplies prompt text.
-- **Improve my prompts** (Settings, on by default). Before sending, one short call to a small text model of the same provider (Gemini `gemini-3.5-flash-lite`, Grok `grok-4.20-0309-non-reasoning`, OpenAI `gpt-4o-mini`) turns your spoken words into a clear prompt. It removes fillers and keeps every request, name, path and number. It sees only what you said: no session text, no voice-model output, no history. If it fails or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel then shows "Sent as: ..." or "(sent as spoken)" under your line. Turn it off to always send your words exactly as spoken. Its tokens are counted in the usage estimate.
+- **Improve my prompts** (Settings, on by default). Before sending, one short call to a small text model (Gemini `gemini-3.5-flash-lite` with your Gemini key, Grok `grok-4.20-0309-non-reasoning` with your xAI key, and for the OpenAI provider Anthropic `claude-haiku-5-5` with a separate Anthropic key) turns your spoken words into a clear prompt. It removes fillers and keeps every request, name, path and number. It sees only what you said: no session text, no voice-model output, no history. If it fails or takes longer than 2.5 s, your words are sent exactly as spoken. The Voice panel then shows "Sent as: ..." or "(sent as spoken)" under your line. Turn it off to always send your words exactly as spoken. **Privacy:** with the OpenAI provider this text goes to Anthropic, not OpenAI, and needs an Anthropic API key in Settings; without that key the step is skipped and your words are sent as spoken (the log says `fallback=no_anthropic_key`). Anthropic does not train on API inputs and outputs by default ([Anthropic privacy centre](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)). Its tokens are counted in the usage estimate.
 - **Session watcher.** After a relay, the app polls the session and announces when the turn is done, when a tool approval is waiting, or when an error occurs. It only announces approvals and never answers them.
 - **Talk chip** in the session composer (focus-session mode): steers only the session it is attached to, unless "allow other sessions" is on.
 - **Voice panel tab** with the live transcript and send confirmation card.
@@ -86,7 +86,7 @@ browser page (ui/dist)  <-- loopback WebSocket + single-use ticket -->  backend 
 ## Requirements
 
 - KiroCrew 0.15.0 or newer (`minKiroCrewVersion` in `app.json`), macOS (`platform.os`).
-- A Gemini API key, a Grok (xAI) API key and/or an OpenAI API key.
+- A Gemini API key, a Grok (xAI) API key and/or an OpenAI API key. Improve my prompts with the OpenAI provider also needs an Anthropic API key.
 - A microphone. A headset is recommended (see Status for speakers).
 - For the tests: Python 3 with `aiohttp` (the Python bundled with KiroCrew has it).
 
@@ -103,7 +103,7 @@ Run the install from a copy outside a temporary directory. KiroCrew asks for con
 
 Open the app's Settings page in the dashboard.
 
-- **API keys.** Paste a Gemini, Grok and/or OpenAI key. Keys are write-only: the API returns only whether a key is set and its last four characters. They are stored in `secrets/keys.json` (mode 0600) under the app data directory, which KiroCrew masks from agent shells.
+- **API keys.** Paste a Gemini, Grok and/or OpenAI key, and an Anthropic key if you use OpenAI with Improve my prompts. Keys are write-only: the API returns only whether a key is set and its last four characters. They are stored in `secrets/keys.json` (mode 0600) under the app data directory, which KiroCrew masks from agent shells.
 - **Settings** (defaults in `backend/settings.py`):
 
 | Setting | Default | Meaning |
@@ -158,7 +158,7 @@ Do not commit screenshots that show real session content or key fragments.
 An early release: the main flow works live, several paths are covered only by offline tests.
 
 - **Verified live:** Gemini relay (speech to session prompt and steering) works against a real KiroCrew install.
-- **OpenAI Realtime, unverified live:** the whole provider (new, offline tests only): the `gpt-live-transcribe` input transcription inside a speech-to-speech session, Polish speech and transcription, 16 to 24 kHz uplink resampling, the session length limit, and per-response usage accounting. Heads-up: the prompt-cleanup model `gpt-4o-mini` is marked deprecated by OpenAI, shutdown 2027-01-14; see [CHANGELOG.md](CHANGELOG.md).
+- **OpenAI Realtime, unverified live:** the whole provider (new, offline tests only): the `gpt-live-transcribe` input transcription inside a speech-to-speech session, Polish speech and transcription, 16 to 24 kHz uplink resampling, the session length limit, and per-response usage accounting. Prompt cleanup for OpenAI calls Anthropic `claude-haiku-5-5` (not yet run against the live Anthropic API: request shape, the 2.5 s timeout with adaptive thinking, and the price row are read from the docs only); see [CHANGELOG.md](CHANGELOG.md).
 - **Unverified live:** recent Grok adapter changes, speaker output (echo handling), mid-session language switching, the Gemini, Grok and OpenAI session time limits, and the usage-counter semantics (per turn or cumulative). These paths are covered only by offline tests with fake sockets.
 - Gateway slot response shapes are not documented by KiroCrew, so the normalizers read defensively.
 - The price table in `backend/pricing.py` is dated 2026-12-04 and flagged stale after 60 days.

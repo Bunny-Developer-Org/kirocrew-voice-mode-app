@@ -1,8 +1,8 @@
 // Release stamp, written by tools/stamp_build.py (do not edit by hand). Every ui module imports its siblings with
 // `?v=<BUILD>`, so one page never mixes modules from two releases, and every client log line names the build.
 export const VERSION = '0.2.0'
-export const BUILD = '0.2.0+dev.20261207.5'
-export const UI_HASH = '22ab6d8aad2b2b1a'
+export const BUILD = '0.2.0+dev.20261207.6'
+export const UI_HASH = 'be9dd1f172a5d59d'
 
 // One id per page load (shared by every module instance in this document): a reload shows up as a new id.
 const g = typeof globalThis !== 'undefined' ? globalThis : {}

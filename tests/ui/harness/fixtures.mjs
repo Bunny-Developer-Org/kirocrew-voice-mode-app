@@ -17,15 +17,16 @@ const USAGE = {
     'grok/grok-voice-3.0': { today: { minutes: 0, cost: cost(0) }, month: { minutes: 2, cost: cost(0.1) }, total: { minutes: 4, cost: cost(0.2) } },
   },
   tooltip: 'Estimate from the published prices.', pricesChecked: '2026-12-01', staleAfterDays: 30, pricesStale: true,
-  sources: { gemini: 'https://example.com/gemini-prices', grok: 'https://example.com/grok-prices' },
-  vendorUsagePages: { gemini: 'https://example.com/gemini-usage', grok: 'https://example.com/grok-usage' },
+  sources: { gemini: 'https://example.com/gemini-prices', grok: 'https://example.com/grok-prices', openai: 'https://example.com/openai-prices', anthropic: 'https://example.com/anthropic-prices' },
+  vendorUsagePages: { gemini: 'https://example.com/gemini-usage', grok: 'https://example.com/grok-usage', openai: 'https://example.com/openai-usage', anthropic: 'https://example.com/anthropic-usage' },
 }
 
-export function createBackend({ keys = 'saved', usage = 'rows', fail = '' } = {}) {
+export function createBackend({ keys = 'saved', usage = 'rows', fail = '', provider = '' } = {}) {
+  const off = { set: false, last4: '' }
   const state = {
-    config: clone(CONFIG),
-    keys: keys === 'none' ? { gemini: { set: false, last4: '' }, grok: { set: false, last4: '' } }
-      : { gemini: { set: true, last4: 'wxyz' }, grok: { set: false, last4: '' } },
+    config: { ...clone(CONFIG), ...(provider ? { provider } : {}) },
+    keys: keys === 'none' ? { gemini: off, grok: off, openai: off, anthropic: off }
+      : { gemini: { set: true, last4: 'wxyz' }, grok: off, openai: off, anthropic: off },
   }
   const calls = []
   return {

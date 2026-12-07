@@ -68,11 +68,13 @@ for (const g of groups) assert.ok(find(tree, (n) => n.props && n.props.id === g.
 
 // key fields stay masked and carry saved / not set badges
 const pw = find(tree, (n) => n.type === 'input' && n.props.autoComplete === 'off')
-assert.deepEqual(pw.map((p) => p.props.type), ['password', 'password', 'password'])
+assert.deepEqual(pw.map((p) => p.props.type), ['password', 'password', 'password', 'password'])
 const badges = find(tree, (n) => cls(n, 'vm-badge')).map(text)
-assert.deepEqual(badges, ['Saved …wxyz', 'Not set', 'Not set'])
+assert.deepEqual(badges, ['Saved …wxyz', 'Not set', 'Not set', 'Not set'])
 assert.ok(find(tree, (n) => n.props && n.props.id && /okey/.test(n.props.id) && n.type === 'input').length === 1, 'OpenAI key field')
-assert.match(text(tree), /gpt-realtime-2\.1; Improve my prompts uses gpt-4o-mini/, 'model note')
+assert.ok(find(tree, (n) => n.props && n.props.id && /akey/.test(n.props.id) && n.type === 'input').length === 1, 'Anthropic key field')
+assert.match(text(tree), /Model: gpt-realtime-2\.1\./, 'model note')
+assert.match(text(tree), /your spoken words go to Anthropic \(claude-haiku-5-5\)/, 'Anthropic note')
 
 // info icons: focusable, named, with the tooltip text
 const infos = find(tree, (n) => cls(n, 'vm-info'))

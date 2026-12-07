@@ -14,7 +14,7 @@ What is planned for Voice Mode, in suggested order. Each item has a GitHub issue
 
 | Item | Issue | Status |
 | --- | --- | --- |
-| A third realtime provider: OpenAI Realtime first (same event family as the Grok adapter, one key), Deepgram Voice Agent second, Amazon Nova Sonic avoided for now (SigV4, HTTP/2, SDK, no Polish) | [#6](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/6) | OpenAI Realtime built, offline tests only, not yet live-tested; Deepgram next |
+| A third realtime provider: OpenAI Realtime first (same event family as the Grok adapter, one key), Deepgram Voice Agent second, Amazon Nova Sonic avoided for now (SigV4, HTTP/2, SDK, no Polish) | [#6](https://github.com/Bunny-Developer-Org/kirocrew-voice-mode-app/issues/6) | OpenAI Realtime built, offline tests only, not yet live-tested; its prompt cleanup uses Anthropic `claude-haiku-5-5` with a separate Anthropic key (replaces the deprecated `gpt-4o-mini`; also untested live); Deepgram next |
 
 ## Reach
 

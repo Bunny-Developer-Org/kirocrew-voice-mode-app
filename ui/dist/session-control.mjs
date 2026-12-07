@@ -14,9 +14,9 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAppApi, useNavigate, useNotify } from '@kirocrew/app-sdk'
-import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.5'
-import { BUILD } from './build.mjs?v=0.2.0+dev.20261207.5'
-import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.5'
+import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.6'
+import { BUILD } from './build.mjs?v=0.2.0+dev.20261207.6'
+import { clientLog, setApi } from './clientlog.mjs?v=0.2.0+dev.20261207.6'
 
 export const MODULE_BUILD = BUILD
 const storeBuild = () => (typeof store.BUILD === 'string' ? store.BUILD : 'none')

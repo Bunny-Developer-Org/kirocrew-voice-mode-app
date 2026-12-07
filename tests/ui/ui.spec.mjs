@@ -179,6 +179,61 @@ for (const theme of THEMES) for (const vp of VIEWPORTS) {
       })
     })
 
+    test.describe('Anthropic key for OpenAI prompt cleanup', () => {
+      const FAKE = 'sk-ant-FAKE-0123456789-wxyz'
+
+      test('the field is masked, saves as last four only, and can be removed', async ({ page }) => {
+        await openPage(page, { theme, keys: 'none' })
+        const input = page.getByLabel('Anthropic API key')
+        await expect(input).toHaveAttribute('type', 'password')
+        await expect(input).toHaveAttribute('autocomplete', 'off')
+        await input.fill(FAKE)
+        await expect(page.locator('body')).not.toContainText(FAKE)
+        await input.locator('xpath=ancestor::*[contains(@class,"vm-row") or contains(@class,"vm-field")][1]').getByRole('button', { name: 'Save key' }).click()
+        await expect(input).toHaveValue('')
+        await expect(page.locator('.vm-badge.ok')).toHaveText('Saved …wxyz')
+        const text = await page.locator('body').innerText()
+        expect(text).not.toContain(FAKE.slice(0, -4))
+        await page.getByRole('button', { name: 'Remove', exact: true }).click()
+        await expect(page.locator('.vm-badge.ok')).toHaveCount(0)
+      })
+
+      test('an Anthropic key alone does not count as a voice key for Getting started', async ({ page }) => {
+        await openPage(page, { theme, keys: 'none' })
+        await page.getByLabel('Anthropic API key').fill(FAKE)
+        await page.getByLabel('Anthropic API key').locator('xpath=ancestor::*[contains(@class,"vm-row") or contains(@class,"vm-field")][1]').getByRole('button', { name: 'Save key' }).click()
+        await expect(page.locator('.vm-badge.ok')).toHaveText('Saved …wxyz')
+        await expect(page.getByRole('region', { name: 'Getting started' })).toBeVisible()
+      })
+
+      test('OpenAI without an Anthropic key shows a readable note; with a key it is gone', async ({ page }) => {
+        await openPage(page, { theme, keys: 'none', provider: 'openai' })
+        const note = page.locator('.vm-msg.warn', { hasText: 'no Anthropic key is set' })
+        await expect(note).toBeVisible()
+        await expect(note).toHaveAttribute('role', 'status')
+        const m = await page.evaluate(measureContrast, '.vm-msg.warn')
+        expect(m.ratio, `.vm-msg.warn ${m.fg} on ${m.bg}`).toBeGreaterThanOrEqual(AA_TEXT)
+        const help = await page.evaluate(measureContrast, '#' + (await page.getByLabel('Anthropic API key').getAttribute('id')) + '-help')
+        expect(help.ratio, `key help ${help.fg} on ${help.bg}`).toBeGreaterThanOrEqual(AA_TEXT)
+        const r = await page.evaluate(overflowReport)
+        expect(r.docScroll, JSON.stringify(r)).toBeLessThanOrEqual(r.docClient)
+        expect(r.bad).toEqual([])
+        expect(describeViolations(await runAxe(page))).toEqual([])
+        await page.getByLabel('Anthropic API key').fill(FAKE)
+        await page.getByLabel('Anthropic API key').locator('xpath=ancestor::*[contains(@class,"vm-row") or contains(@class,"vm-field")][1]').getByRole('button', { name: 'Save key' }).click()
+        await expect(note).toHaveCount(0)
+      })
+
+      test('no note for Gemini, and the field takes the keyboard focus ring', async ({ page }) => {
+        await openPage(page, { theme, keys: 'none' })
+        await expect(page.locator('.vm-msg.warn', { hasText: 'no Anthropic key is set' })).toHaveCount(0)
+        const input = page.getByLabel('Anthropic API key')
+        await input.focus()
+        const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { outline: s.outlineStyle + ' ' + s.outlineWidth, shadow: s.boxShadow } })
+        expect(ring.outline !== 'none 0px' || ring.shadow !== 'none', JSON.stringify(ring)).toBe(true)
+      })
+    })
+
     test.describe('Test voice structure', () => {
       test.beforeEach(async ({ page }) => { await openPage(page, { theme, tab: 'test' }) })
 

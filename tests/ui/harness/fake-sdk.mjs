@@ -4,7 +4,7 @@ import { createBackend } from '/harness/fixtures.mjs'
 import React from 'react'
 
 const params = new URLSearchParams(location.search)
-const backend = createBackend({ keys: params.get('keys') || 'saved', usage: params.get('usage') || 'rows', fail: params.get('fail') || '' })
+const backend = createBackend({ keys: params.get('keys') || 'saved', usage: params.get('usage') || 'rows', fail: params.get('fail') || '', provider: params.get('provider') || '' })
 window.__backend = backend
 const api = {
   get: async (p) => backend.handle('GET', p),

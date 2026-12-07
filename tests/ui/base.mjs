@@ -23,9 +23,10 @@ export const test = base.extend({
 export { expect }
 
 // Open the page in the harness. `tab` is 'settings' (default) or 'test'. Returns when the content has rendered.
-export async function openPage(page, { theme, keys = 'saved', usage = 'rows', tab = 'settings', fail = '' }) {
+export async function openPage(page, { theme, keys = 'saved', usage = 'rows', tab = 'settings', fail = '', provider = '' }) {
   const q = new URLSearchParams({ theme, keys, usage, tab })
   if (fail) q.set('fail', fail)
+  if (provider) q.set('provider', provider)
   await page.goto(`${ORIGIN}/?${q}`)
   await page.waitForFunction(() => window.__mounted || window.__mountError)
   expect(await page.evaluate(() => window.__mountError || '')).toBe('')

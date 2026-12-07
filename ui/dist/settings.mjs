@@ -7,9 +7,9 @@
 // control on the right, thin dividers, muted helper text under the label, a 36x20 switch for booleans.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.5'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.5'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.5'
+import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.6'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.6'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.6'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', openai: 'OpenAI Realtime', test: 'Test tone' }
@@ -223,7 +223,8 @@ function KeyField({ id, label, provider, info, note = '', onSave, onRemove }) {
 
 export const IMPROVE_HELP = 'Before sending, a short text-model call turns your spoken words into a clear prompt. It sees only what you said, not the session. Off: your words are sent exactly as spoken.'
 
-export const hasAnyKey = (keys) => !!keys && Object.values(keys).some((k) => k && k.set)
+// Voice keys only: an Anthropic key alone (prompt cleanup for OpenAI) cannot start a conversation.
+export const hasAnyKey = (keys) => !!keys && ['gemini', 'grok', 'openai'].some((p) => keys[p] && keys[p].set)
 export const GETTING_STARTED = [
   'Add a Gemini, Grok or OpenAI API key below.',
   'Pick the provider and your languages.',
@@ -275,14 +276,18 @@ export function Settings({ api, settings, reload }) {
     h('div', { role: 'status', 'aria-live': 'polite', className: 'vm-saved' }, saved),
     h(GettingStarted, { keys: settings.keys, open: gsOpen, onToggle: setGsOpen }),
 
-    h(Section, { title: 'Provider and keys', sub: 'Audio and session excerpts are sent to the selected provider (Google, xAI or OpenAI) while voice is active.' },
+    h(Section, { title: 'Provider and keys', sub: 'Audio and session excerpts are sent to the selected provider (Google, xAI or OpenAI) while voice is active. With OpenAI, the text of Improve my prompts goes to Anthropic.' },
       h(Field, { label: 'Default provider', group: id('provider'), help: 'Used when Talk starts without a choice.', info: 'The voice service that hears you and speaks back.' }, seg('provider', [['gemini', 'Gemini 4 Live'], ['grok', 'Grok Voice 3.0'], ['openai', 'OpenAI Realtime']])),
       h(KeyField, { id: id('gkey'), label: 'Gemini API key', provider: 'gemini', info: settings.keys.gemini, onSave: saveKey, onRemove: delKey }),
       h(Field, { label: 'Gemini key tier', info: 'Only changes the usage estimate and the free-tier warning. It does not change your key.', group: id('geminiTier'), help: 'Declare which tier the key is on; it only changes the usage estimate and the warning below.' }, seg('geminiTier', [['free', 'Free'], ['paid', 'Paid']])),
       c.geminiTier === 'free' && h('div', { className: 'vm-pad' }, h('div', { role: 'status', className: 'vm-msg warn' }, 'Free tier: Google may use audio and text to improve its products. Use a paid key before reading real sessions.')),
       h(KeyField, { id: id('xkey'), label: 'xAI API key', provider: 'grok', info: settings.keys.grok, onSave: saveKey, onRemove: delKey }),
       h(KeyField, { id: id('okey'), label: 'OpenAI API key', provider: 'openai', info: settings.keys.openai, onSave: saveKey, onRemove: delKey,
-        note: ' Model: gpt-realtime-2.1; Improve my prompts uses gpt-4o-mini. Not yet tested against the live OpenAI API.' })),
+        note: ' Model: gpt-realtime-2.1. Not yet tested against the live OpenAI API.' }),
+      h(KeyField, { id: id('akey'), label: 'Anthropic API key (OpenAI prompt cleanup)', provider: 'anthropic', info: settings.keys.anthropic, onSave: saveKey, onRemove: delKey,
+        note: ' Used only for Improve my prompts when OpenAI is the provider: your spoken words go to Anthropic (claude-haiku-5-5). Not yet tested against the live Anthropic API.' }),
+      c.provider === 'openai' && c.improvePrompts && !(settings.keys.anthropic && settings.keys.anthropic.set) && h('div', { className: 'vm-pad' },
+        h('div', { role: 'status', className: 'vm-msg warn' }, 'OpenAI is selected and no Anthropic key is set: Improve my prompts is skipped and your words are sent exactly as spoken. Add an Anthropic key above to use it.'))),
 
     h(Section, { title: 'Languages', sub: `Languages ${PROVIDER_LABEL[c.provider] || 'the provider'} documents for live speech.` },
       h(LanguageFields, { id, c, save })),
@@ -360,7 +365,7 @@ function BugReport({ api }) {
 // -- usage (estimate) --------------------------------------------------------------------------------------------
 const MODEL_LABEL = { 'gemini/gemini-4-live': 'Gemini 4 Live', 'grok/grok-voice-3.0': 'Grok Voice 3.0',
   'gemini/gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite (prompt cleanup)', 'grok/grok-4.20-0309-non-reasoning': 'Grok 4.20 (prompt cleanup)',
-  'openai/gpt-realtime-2.1': 'OpenAI Realtime 2.1', 'openai/gpt-4o-mini': 'GPT-4o mini (prompt cleanup)',
+  'openai/gpt-realtime-2.1': 'OpenAI Realtime 2.1', 'openai/gpt-4o-mini': 'GPT-4o mini (prompt cleanup, old)', 'anthropic/claude-haiku-5-5': 'Claude Haiku 5.5 (prompt cleanup)',
   legacy: 'Before per-provider tracking' }
 
 export function fmtCost(cost) {
@@ -396,7 +401,7 @@ function UsagePanel({ api }) {
   return h(Section, { title: 'Usage per model (estimate)' }, h('div', { className: 'vm-pad' },
     u.pricesStale && h('div', { role: 'status', className: 'vm-msg warn', style: { marginBottom: 8 } },
       `Prices last checked ${u.pricesChecked} (over ${u.staleAfterDays} days ago); verify against the vendor pricing pages: `,
-      link(u.sources.gemini, 'Gemini'), ', ', link(u.sources.grok, 'xAI'), ', ', link(u.sources.openai, 'OpenAI')),
+      link(u.sources.gemini, 'Gemini'), ', ', link(u.sources.grok, 'xAI'), ', ', link(u.sources.openai, 'OpenAI'), ', ', link(u.sources.anthropic, 'Anthropic')),
     u.geminiTier === 'free' && h('p', { className: 'vm-sub', style: { padding: 0 } }, 'Gemini key is declared free tier: no charge; the estimate shows paid-tier prices.'),
     keys.length === 0 ? h('p', { className: 'vm-sub', style: { padding: 0 } }, 'No usage recorded yet.') :
       h('div', { className: 'vm-tblwrap', tabIndex: 0, role: 'region', 'aria-label': 'Usage per model, scrollable table' }, h('table', { className: 'vm-tbl' },
@@ -405,6 +410,6 @@ function UsagePanel({ api }) {
           h('th', { scope: 'row' }, MODEL_LABEL[k] || k),
           period(u.models[k].today, k), period(u.models[k].month, k), period(u.models[k].total, k)))))),
     h('p', { className: 'vm-sub', style: { marginTop: 8, padding: 0 } }, u.tooltip, ' Real totals: ',
-      link(u.vendorUsagePages.gemini, 'AI Studio Usage'), ', ', link(u.vendorUsagePages.grok, 'xAI Console'), ', ', link(u.vendorUsagePages.openai, 'OpenAI Usage'), '. ',
+      link(u.vendorUsagePages.gemini, 'AI Studio Usage'), ', ', link(u.vendorUsagePages.grok, 'xAI Console'), ', ', link(u.vendorUsagePages.openai, 'OpenAI Usage'), ', ', link(u.vendorUsagePages.anthropic, 'Anthropic Console'), '. ',
       `Prices dated ${u.pricesChecked}.`)))
 }
