@@ -1,7 +1,7 @@
 // Shared voice controls: the session-chip popover, the side-panel tab and the app page's Talk tab all render this.
 // State lives in voice-store.mjs, so closing a popover does not end the conversation.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.1'
+import * as store from './voice-store.mjs?v=0.2.0+dev.20261207.2'
 
 const h = React.createElement
 const CONFIRM_DELAY_MS = 1500

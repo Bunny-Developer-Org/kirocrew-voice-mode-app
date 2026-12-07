@@ -40,7 +40,7 @@ assert.equal(st.hasAnyKey(none), false); assert.equal(st.hasAnyKey(one), true)
 let g = st.GettingStarted({ keys: none, open: false, onToggle: () => {} })
 assert.equal(g.type, 'section')
 assert.equal(find(g, (n) => n.type === 'li').length, 3)
-assert.match(text(g), /Add a Gemini or Grok API key/)
+assert.match(text(g), /Add a Gemini, Grok or OpenAI API key/)
 assert.equal(find(g, (n) => n.type === 'button').length, 0, 'no Hide while no key is set')
 let toggled = null
 g = st.GettingStarted({ keys: one, open: false, onToggle: (v) => { toggled = v } })

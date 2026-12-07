@@ -27,10 +27,10 @@ const cls = (n, c) => n.props && typeof n.props.className === 'string' && n.prop
 
 const saves = []
 const config = { provider: 'gemini', geminiTier: 'paid', language: 'en-US', transcriptionLanguages: [], followSpokenLanguage: true,
-  audioOutput: 'headset', voiceName: { gemini: '', grok: '' }, outputDeviceId: '', soundCues: true, greeting: false, improvePrompts: true,
+  audioOutput: 'headset', voiceName: { gemini: '', grok: '', openai: '' }, outputDeviceId: '', soundCues: true, greeting: false, improvePrompts: true,
   confirmBeforeSending: false, allowOtherSessions: false, idleMinutes: 3, dailyCapMinutes: 60 }
 const api = { get: async () => ({}), put: async (url, body) => { saves.push(body) }, del: async () => {} }
-const keys = { gemini: { set: true, last4: 'wxyz' }, grok: { set: false } }
+const keys = { gemini: { set: true, last4: 'wxyz' }, grok: { set: false }, openai: { set: false } }
 const tree = render(st.Settings({ api, settings: { config, keys, minutesToday: 4 }, reload: async () => {} }))
 
 // grouped cards: every section has a heading above one bordered card
@@ -56,19 +56,23 @@ const groups = find(tree, (n) => n.props && n.props.role === 'radiogroup')
 assert.equal(groups.length, 3)
 const providerGroup = groups[0]
 const radios = providerGroup.children
-assert.deepEqual(radios.map(text), ['Gemini 4 Live', 'Grok Voice 3.0'])
-assert.deepEqual(radios.map((r) => r.props['aria-checked']), [true, false])
+assert.deepEqual(radios.map(text), ['Gemini 4 Live', 'Grok Voice 3.0', 'OpenAI Realtime'])
+assert.deepEqual(radios.map((r) => r.props['aria-checked']), [true, false, false])
 radios[1].props.onClick(); await Promise.resolve()
 assert.deepEqual(saves.pop(), { provider: 'grok' })
 radios[0].props.onKeyDown({ key: 'ArrowRight', preventDefault() {} }); await Promise.resolve()
 assert.deepEqual(saves.pop(), { provider: 'grok' }, 'arrow keys move the choice')
+radios[2].props.onClick(); await Promise.resolve()
+assert.deepEqual(saves.pop(), { provider: 'openai' })
 for (const g of groups) assert.ok(find(tree, (n) => n.props && n.props.id === g.props['aria-labelledby']).length === 1, 'group is labelled by its row label')
 
 // key fields stay masked and carry saved / not set badges
 const pw = find(tree, (n) => n.type === 'input' && n.props.autoComplete === 'off')
-assert.deepEqual(pw.map((p) => p.props.type), ['password', 'password'])
+assert.deepEqual(pw.map((p) => p.props.type), ['password', 'password', 'password'])
 const badges = find(tree, (n) => cls(n, 'vm-badge')).map(text)
-assert.deepEqual(badges, ['Saved …wxyz', 'Not set'])
+assert.deepEqual(badges, ['Saved …wxyz', 'Not set', 'Not set'])
+assert.ok(find(tree, (n) => n.props && n.props.id && /okey/.test(n.props.id) && n.type === 'input').length === 1, 'OpenAI key field')
+assert.match(text(tree), /gpt-realtime-2\.1; Improve my prompts uses gpt-4o-mini/, 'model note')
 
 // info icons: focusable, named, with the tooltip text
 const infos = find(tree, (n) => cls(n, 'vm-info'))
