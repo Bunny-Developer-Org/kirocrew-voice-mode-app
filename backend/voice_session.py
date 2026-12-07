@@ -340,7 +340,7 @@ class VoiceSession:
             confirm_relay=bool(cfg["confirmBeforeSending"]), on_relayed=self._on_relayed, on_relay_failed=self._on_relay_failed,
             sleep=self._relay_sleep,
             clock=self._clock,
-            improve=self._make_improve(name, key, cfg["language"]) if focus and cfg["improvePrompts"] else None,
+            improve=self._make_improve(name, self._settings.get_key("anthropic") if name == "openai" else key, cfg["language"]) if focus and cfg["improvePrompts"] else None,
         )
         self._half_duplex = cfg["audioOutput"] == "speakers" and msg.get("halfDuplex") is True
         locked = self.broker.locked
@@ -392,8 +392,10 @@ class VoiceSession:
         except Exception as exc:
             await self._fail_provider(type(exc).__name__)
 
-    def _make_improve(self, provider: str, key: str, language: str) -> Any:
-        """The broker's 'Improve my prompts' hook: owner transcript in, prompt out. Logs no text, only the outcome."""
+    def _make_improve(self, provider: str, key: str | None, language: str) -> Any:
+        """The broker's 'Improve my prompts' hook: owner transcript in, prompt out. Logs no text, only the outcome.
+
+        For the OpenAI provider `key` is the Anthropic key (None when unset: fallback=no_anthropic_key)."""
         async def improve(text: str) -> tuple[str, bool, str]:
             res = await _cleanup.improve(provider, key, text, language, http=self._cleanup_http, clock=self._clock)
             if res.usage_key and res.counters:

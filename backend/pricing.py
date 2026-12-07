@@ -8,8 +8,9 @@ Prices fetched 2026-12-04:
     The "$0.004 / text input" line has no stated unit and is left out.
   * gpt-realtime-2.1, per 1M tokens (fetched 2026-12-07): https://developers.openai.com/api/docs/pricing.md
     audio in 32.00 / cached 0.40 / out 64.00; text in 4.00 / cached 0.40 / out 24.00; image in 5.00 / cached 0.50.
-    gpt-4o-mini (prompt cleanup): text in 0.15 / out 0.60. gpt-4o-mini is marked Deprecated, shutdown 2027-01-14
-    (https://developers.openai.com/api/docs/deprecations.md), replacement gpt-6-luna.
+
+  * claude-haiku-5-5 (OpenAI prompt cleanup, fetched 2026-12-07): $0.10 in / $0.50 out per 1M tokens for prompts up to
+    100,000 tokens (https://platform.claude.com/docs/en/about-claude/pricing).
 
 Rule: an unknown model, modality or counter is reported as "price unknown"; no number is guessed for it.
 """
@@ -25,6 +26,7 @@ SOURCES = {
     "gemini": "https://aistudio.google.com/docs/models/gemini-4-live#pricing",
     "grok": "https://docs.grok.com/developers/models",
     "openai": "https://developers.openai.com/api/docs/pricing",
+    "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
 }
 VENDOR_USAGE_PAGES = {
     "gemini": "https://aistudio.google.com/usage",
@@ -62,11 +64,11 @@ MODELS: dict[str, dict[str, Any]] = {
         "output_per_m": {"TEXT": 2.50},
         "source": "https://aistudio.google.com/docs/models/gemini-3.5-flash-lite#pricing",
     },
-    "openai/gpt-4o-mini": {
+    "anthropic/claude-haiku-5-5": {
         "basis": "tokens",
-        "input_per_m": {"TEXT": 0.15},
-        "output_per_m": {"TEXT": 0.60},
-        "source": SOURCES["openai"],
+        "input_per_m": {"TEXT": 0.10},
+        "output_per_m": {"TEXT": 0.50},
+        "source": SOURCES["anthropic"],
     },
     "grok/grok-4.20-0309-non-reasoning": {
         "basis": "tokens",

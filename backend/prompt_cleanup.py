@@ -13,13 +13,15 @@ Models (checked 2026-12-06):
   * Grok: `grok-4.20-0309-non-reasoning`, the cheapest listed text model, non-reasoning for latency,
     $1.25 / 1M input, $2.50 / 1M output (https://docs.grok.com/developers/models), chat completions
     (https://docs.grok.com/developers/rest-api-reference/inference/chat).
-  * OpenAI: `gpt-4o-mini` (chosen by the owner), non-reasoning, $0.15 / 1M input, $0.60 / 1M output, chat completions
-    (https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create.md,
-    pricing https://developers.openai.com/api/docs/pricing.md, read 2026-12-07). The models page marks gpt-4o-mini
-    Deprecated, shutdown 2027-01-14, replacement `gpt-6-luna`
-    (https://developers.openai.com/api/docs/deprecations.md): change OPENAI_MODEL before that date. gpt-6-luna is a
-    reasoning model (default effort medium; Chat Completions needs `reasoning_effort` set), so its latency inside the 2.5 s
-    timeout is unverified and it is not the default.
+  * OpenAI provider: Anthropic `claude-haiku-5-5` (owner decision 2026-12-07, replacing the deprecated gpt-4o-mini).
+    The docs spell the API id with dashes; a dotted `claude-haiku-5.5` is not listed. "Fastest" model for
+    "high-volume, latency-sensitive tasks such as classification, extraction", $0.10 / 1M input, $0.50 / 1M output
+    (https://platform.claude.com/docs/en/models/haiku-5-5/overview, pricing page, read 2026-12-07). Messages API:
+    POST https://api.anthropic.com/v1/messages with x-api-key, anthropic-version and max_tokens
+    (https://platform.claude.com/docs/en/api/messages). It needs the owner's separate Anthropic key; the OpenAI key
+    is never sent to Anthropic. API inputs and outputs are not used for training by default
+    (https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training). Its thinking is adaptive;
+    how much that adds to latency inside the 2.5 s timeout is unverified.
 None has been called live from here; request and response shapes follow the docs and are unverified until the
 owner's first live run (the log line says rewritten=yes/no and the fallback reason class).
 """
@@ -36,11 +38,14 @@ from .relay import clean_transcript
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GROK_MODEL = "grok-4.20-0309-non-reasoning"
-OPENAI_MODEL = "gpt-4o-mini"  # deprecated, shutdown 2027-01-14: see the module docstring
-MODELS = {"gemini": GEMINI_MODEL, "grok": GROK_MODEL, "openai": OPENAI_MODEL}
+HAIKU_MODEL = "claude-haiku-5-5"  # the OpenAI provider's cleanup model; a call to Anthropic with the Anthropic key
+# Provider -> (usage/price key prefix, model). The OpenAI voice provider's cleanup is billed by Anthropic.
+MODELS = {"gemini": GEMINI_MODEL, "grok": GROK_MODEL, "openai": HAIKU_MODEL}
+USAGE_VENDOR = {"gemini": "gemini", "grok": "grok", "openai": "anthropic"}
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 GROK_URL = "https://api.x.ai/v1/chat/completions"
-OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_VERSION = "2026-10-21"  # the value in the Messages API docs example (2026-12-07)
 TIMEOUT_SECONDS = 2.5
 MAX_GROWTH = 4  # output longer than 4x the transcript is not a rewrite
 MAX_OUTPUT_TOKENS = 512
@@ -90,11 +95,12 @@ def _request(provider: str, key: str, text: str, language: str) -> tuple[str, di
             "generationConfig": {"temperature": 0, "maxOutputTokens": MAX_OUTPUT_TOKENS},
         })
     if provider == "openai":
-        return (OPENAI_URL, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, {
-            "model": OPENAI_MODEL,
-            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": _user_message(text, language)}],
-            "temperature": 0,
-            "max_completion_tokens": MAX_OUTPUT_TOKENS,
+        return (ANTHROPIC_URL, {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION,
+                                "Content-Type": "application/json"}, {
+            "model": HAIKU_MODEL,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "system": SYSTEM,
+            "messages": [{"role": "user", "content": _user_message(text, language)}],
         })
     return (GROK_URL, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, {
         "model": GROK_MODEL,
@@ -118,6 +124,14 @@ def _parse(provider: str, data: Any) -> tuple[str | None, dict[str, Any]]:
             return None, counters
         return text, counters
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    if provider == "openai":  # Anthropic Messages response
+        counters = {"input": {"TEXT": int(usage.get("input_tokens") or 0)},
+                    "output": {"TEXT": int(usage.get("output_tokens") or 0)}} if usage else {}
+        blocks = data.get("content")
+        if not isinstance(blocks, list):
+            return None, counters
+        text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+        return (text or None), counters
     counters = {"input": {"TEXT": int(usage.get("prompt_tokens") or 0)},
                 "output": {"TEXT": int(usage.get("completion_tokens") or 0)}} if usage else {}
     try:
@@ -151,9 +165,9 @@ async def improve(provider: str, key: str | None, text: str, language: str, *, h
     if provider not in MODELS:
         return Result(text, False, "provider")
     if not key:
-        return Result(text, False, "no_key")
+        return Result(text, False, "no_anthropic_key" if provider == "openai" else "no_key")
     url, headers, body = _request(provider, key, text, language)
-    usage_key = f"{provider}/{MODELS[provider]}"
+    usage_key = f"{USAGE_VENDOR[provider]}/{MODELS[provider]}"
     t0 = clock()
     try:
         status, data = await asyncio.wait_for(http("POST", url, headers, body, timeout), timeout)

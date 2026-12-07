@@ -27,6 +27,8 @@ from .voices import VOICES, canonical_voice
 
 APP_NAME = "voice-mode"
 PROVIDERS = ("gemini", "grok", "openai")
+# Keys stored in keys.json: the voice providers plus Anthropic, used only for OpenAI "Improve my prompts" (prompt_cleanup.py).
+KEY_NAMES = PROVIDERS + ("anthropic",)
 _KEY_RE = re.compile(r"^[A-Za-z0-9_\-\.]{16,400}$")
 _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$")
 
@@ -179,10 +181,10 @@ class Settings:
             return {}
         if not isinstance(raw, dict):
             return {}
-        return {k: v for k, v in raw.items() if k in PROVIDERS and isinstance(v, str) and v}
+        return {k: v for k, v in raw.items() if k in KEY_NAMES and isinstance(v, str) and v}
 
     def set_key(self, provider: str, key: Any) -> None:
-        if provider not in PROVIDERS:
+        if provider not in KEY_NAMES:
             raise SettingsError("unknown provider")
         if not isinstance(key, str):
             raise SettingsError("key must be a string")
@@ -196,7 +198,7 @@ class Settings:
             self._write_keys(keys)
 
     def delete_key(self, provider: str) -> None:
-        if provider not in PROVIDERS:
+        if provider not in KEY_NAMES:
             raise SettingsError("unknown provider")
         with self._lock:
             keys = self._read_keys()
@@ -211,7 +213,7 @@ class Settings:
         keys = self._read_keys()
         return {
             p: {"set": p in keys, "last4": keys[p][-4:] if p in keys else ""}
-            for p in PROVIDERS
+            for p in KEY_NAMES
         }
 
     def _write_keys(self, keys: dict[str, str]) -> None:

@@ -18,12 +18,13 @@ from backend import voice_session as vs
 from backend.broker import TOOL_DECLARATIONS
 from backend.providers import base as pb
 from backend.providers.openai import OpenAIProvider, Resampler16to24
-from backend.settings import Settings
+from backend.settings import Settings, SettingsError
 from tests import test_relay as tr
 from tests.fakes import FakeConnector, FakePage, FakeSocket
 from tests.test_providers import take
 
 KEY = "sk-proj-" + "A1b2C3d4" * 6
+AKEY = "sk-ant-api03-" + "Z9y8X7w6" * 6
 
 
 def pcm(samples):
@@ -370,35 +371,90 @@ class UsageAndPricingTests(unittest.TestCase):
         self.assertEqual(g["unknown"], ["cached input"])
 
     def test_cleanup_model_is_priced(self):
-        c = pricing.cost("openai/gpt-4o-mini", {"tokens": {"input": {"TEXT": 1_000_000}, "output": {"TEXT": 1_000_000}}})
-        self.assertAlmostEqual(c["usd"], 0.75)
-        self.assertIn("openai", pricing.SOURCES)
+        c = pricing.cost("anthropic/claude-haiku-5-5", {"tokens": {"input": {"TEXT": 1_000_000}, "output": {"TEXT": 1_000_000}}})
+        self.assertAlmostEqual(c["usd"], 0.60)
+        self.assertIn("anthropic", pricing.SOURCES)
 
 
 class CleanupRequestTests(unittest.IsolatedAsyncioTestCase):
-    async def test_openai_request_shape_and_usage(self):
+    async def test_openai_cleanup_calls_anthropic_haiku(self):
         seen = {}
 
         async def http(method, url, headers, body, timeout):
-            seen.update(method=method, url=url, headers=headers, body=body)
-            return 200, {"choices": [{"message": {"content": "Show me the log."}}],
-                         "usage": {"prompt_tokens": 40, "completion_tokens": 6}}
+            seen.update(method=method, url=url, headers=headers, body=body, timeout=timeout)
+            return 200, {"content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "Show me the log."}],
+                         "usage": {"input_tokens": 40, "output_tokens": 6}}
 
-        r = await pc.improve("openai", KEY, "uh show me the the log", "en-US", http=http)
-        self.assertEqual(seen["url"], "https://api.openai.com/v1/chat/completions")
-        self.assertEqual(seen["headers"]["Authorization"], f"Bearer {KEY}")
-        self.assertEqual(seen["body"]["model"], "gpt-4o-mini")
-        self.assertEqual(seen["body"]["max_completion_tokens"], pc.MAX_OUTPUT_TOKENS)
-        self.assertEqual(seen["body"]["messages"][0]["role"], "system")
+        r = await pc.improve("openai", AKEY, "uh show me the the log", "en-US", http=http)
+        self.assertEqual((seen["method"], seen["url"]), ("POST", "https://api.anthropic.com/v1/messages"))
+        self.assertEqual(seen["headers"]["x-api-key"], AKEY)
+        self.assertIn("anthropic-version", seen["headers"])
+        self.assertNotIn("Authorization", seen["headers"])
+        self.assertEqual(seen["body"]["model"], "claude-haiku-5-5")
+        self.assertEqual(seen["body"]["max_tokens"], pc.MAX_OUTPUT_TOKENS)
+        self.assertEqual(seen["body"]["messages"][0]["role"], "user")
+        self.assertIn("uh show me the the log", seen["body"]["messages"][0]["content"])
+        self.assertEqual(seen["timeout"], 2.5)
         self.assertTrue(r.rewritten)
-        self.assertEqual((r.text, r.usage_key), ("Show me the log.", "openai/gpt-4o-mini"))
+        self.assertEqual((r.text, r.usage_key), ("Show me the log.", "anthropic/claude-haiku-5-5"))
         self.assertEqual(r.counters, {"input": {"TEXT": 40}, "output": {"TEXT": 6}})
+        self.assertEqual(pricing.cost(r.usage_key, {"tokens": r.counters})["unknown"], [])
+
+    async def test_gemini_and_grok_models_unchanged(self):
+        self.assertEqual((pc.MODELS["gemini"], pc.MODELS["grok"]), ("gemini-3.5-flash-lite", "grok-4.20-0309-non-reasoning"))
 
     async def test_http_error_falls_back_with_the_status_in_the_reason(self):
         async def http(*a):
-            return 401, {"error": {"message": "bad key"}}
-        r = await pc.improve("openai", KEY, "show me the log please", "en-US", http=http)
+            return 401, {"type": "error", "error": {"type": "authentication_error", "message": "bad key"}}
+        r = await pc.improve("openai", AKEY, "show me the log please", "en-US", http=http)
         self.assertEqual((r.rewritten, r.reason, r.text), (False, "http_401", "show me the log please"))
+
+    async def test_timeout_falls_back_to_the_spoken_words(self):
+        async def http(*a):
+            await asyncio.sleep(5)
+        r = await pc.improve("openai", AKEY, "show me the log please", "en-US", http=http, timeout=0.05)
+        self.assertEqual((r.rewritten, r.reason, r.text), (False, "timeout", "show me the log please"))
+
+    async def test_exception_reason_is_the_class_only(self):
+        async def http(*a):
+            raise ConnectionResetError("secret text in message")
+        r = await pc.improve("openai", AKEY, "show me the log please", "en-US", http=http)
+        self.assertEqual(r.reason, "error:ConnectionResetError")
+
+    async def test_missing_anthropic_key_makes_no_call(self):
+        async def http(*a):
+            raise AssertionError("no call without a key")
+        r = await pc.improve("openai", None, "show me the log please", "en-US", http=http)
+        self.assertEqual((r.rewritten, r.reason, r.text, r.usage_key), (False, "no_anthropic_key", "show me the log please", ""))
+
+    async def test_response_without_text_block_falls_back(self):
+        async def http(*a):
+            return 200, {"content": [{"type": "thinking", "thinking": "x"}], "usage": {"input_tokens": 9, "output_tokens": 512}}
+        r = await pc.improve("openai", AKEY, "show me the log please", "en-US", http=http)
+        self.assertEqual((r.rewritten, r.reason), (False, "bad_response"))
+        self.assertEqual(r.usage_key, "anthropic/claude-haiku-5-5")  # tokens were spent: still counted
+
+
+class AnthropicKeyStoreTests(unittest.TestCase):
+    def test_anthropic_key_is_stored_masked_and_not_a_voice_provider(self):
+        from backend.settings import PROVIDERS
+        with tempfile.TemporaryDirectory() as d:
+            st = Settings(Path(d))
+            st.set_key("anthropic", AKEY)
+            view = st.public_view()
+            self.assertEqual(view["anthropic"], {"set": True, "last4": AKEY[-4:]})
+            self.assertNotIn(AKEY, json.dumps(view))
+            self.assertEqual(st.get_key("anthropic"), AKEY)
+            self.assertNotIn("anthropic", PROVIDERS)
+            with self.assertRaises(SettingsError):
+                st.update_config({"provider": "anthropic"})
+            st.delete_key("anthropic")
+            self.assertFalse(st.public_view()["anthropic"]["set"])
+
+    def test_log_redaction_covers_the_anthropic_key(self):
+        from backend.redaction import Redactor
+        r = Redactor(lambda: [AKEY])
+        self.assertNotIn(AKEY, r(f"call failed key {AKEY} x-api-key: {AKEY}"))
 
 
 # -- the session around the provider ---------------------------------------------------------------------------
@@ -513,6 +569,51 @@ class OpenAISession(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.until(lambda: self.gw.sent))
         await asyncio.sleep(0.1)
         self.assertEqual(self.gw.sent, [(tr.FOCUS, "Open the settings page please.")])
+
+    async def _cleanup_run(self, http):
+        self.settings.update_config({"improvePrompts": True})
+        self.s._cleanup_http = http
+        await self.start()
+        with self.assertLogs("voice-mode", level="INFO") as cm:
+            self.sock.feed(ev.user_done("u1", "uh open the the settings page"))
+            self.sock.feed(ev.created("r1"))
+            self.sock.feed(ev.call("c1", args="{}"))
+            self.sock.feed(ev.done("r1"))
+            self.assertTrue(await self.until(lambda: self.gw.sent))
+        return "\n".join(cm.output)
+
+    async def test_cleanup_without_anthropic_key_sends_spoken_words_and_logs_the_token(self):
+        calls = []
+
+        async def http(*a):
+            calls.append(a)
+            return 200, {}
+
+        log = await self._cleanup_run(http)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.gw.sent, [(tr.FOCUS, "uh open the the settings page")])
+        self.assertIn("prompt cleanup: provider=openai rewritten=no", log)
+        self.assertIn("fallback=no_anthropic_key", log)
+
+    async def test_cleanup_with_anthropic_key_uses_it_not_the_openai_key_and_records_usage(self):
+        self.settings.set_key("anthropic", AKEY)
+        seen = []
+
+        async def http(method, url, headers, body, timeout):
+            seen.append((url, headers))
+            return 200, {"content": [{"type": "text", "text": "Open the settings page."}],
+                         "usage": {"input_tokens": 50, "output_tokens": 5}}
+
+        log = await self._cleanup_run(http)
+        self.assertEqual(self.gw.sent, [(tr.FOCUS, "Open the settings page.")])
+        self.assertEqual(seen[0][0], "https://api.anthropic.com/v1/messages")
+        self.assertEqual(seen[0][1]["x-api-key"], AKEY)
+        self.assertNotIn(KEY, json.dumps(seen))
+        self.assertIn("provider=openai rewritten=yes", log)
+        self.assertNotIn("settings page", log)
+        b = self.settings.usage_data()["days"][self.settings._today()]["anthropic/claude-haiku-5-5"]
+        self.assertEqual(b["tokens"]["input"], {"TEXT": 50})
+        self.assertIsNotNone(pricing.cost("anthropic/claude-haiku-5-5", b)["usd"])
 
     async def test_usage_is_priced_per_response_and_logged_without_text(self):
         await self.start()
