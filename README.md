@@ -4,6 +4,8 @@ A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You 
 
 > **Status: early release.** Version 0.2.0 (see the [changelog](CHANGELOG.md)). See [Status](#status) for what has been verified live and what has not.
 
+See the [roadmap](ROADMAP.md) for planned work.
+
 ## Demo video
 
 [![Voice Mode demo video, click to play](docs/media/voice-mode-promo-poster.png)](docs/media/voice-mode-promo.mp4)
