@@ -7,9 +7,9 @@
 // control on the right, thin dividers, muted helper text under the label, a 36x20 switch for booleans.
 // shortcut: fallbacks after each token only matter if the host ever stops defining it; they are neutral greys.
 import React, { useEffect, useId, useState } from 'react'
-import { apiBase } from './voice-client.mjs?v=0.2.0+dev.20261207.6'
-import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.2.0+dev.20261207.6'
-import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.2.0+dev.20261207.6'
+import { apiBase } from './voice-client.mjs?v=0.3.0-20261212.1'
+import { MAX_OTHER_LANGUAGES, languageName, languageOptions, matchLanguage, toggleOther, voiceOptions } from './catalog.mjs?v=0.3.0-20261212.1'
+import { isPresent, listOutputs, revealLabels } from './audio-devices.mjs?v=0.3.0-20261212.1'
 
 const h = React.createElement
 const PROVIDER_LABEL = { gemini: 'Gemini 4 Live', grok: 'Grok Voice 3.0', openai: 'OpenAI Realtime', test: 'Test tone' }

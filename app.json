@@ -1,8 +1,8 @@
 {
   "name": "voice-mode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Voice Mode",
-  "description": "Talk to your current KiroCrew session: duplex voice with Gemini Live or Grok Voice that relays your words as the prompt and speaks back short summaries. Click Talk in a session's composer bar to start; your own transcript is sent to that session verbatim, the session's agent does the work, and the voice confirms, asks short clarifications and announces when the agent finishes or needs an approval. Keys stay on your machine in a masked store, the voice can never approve tool calls, and model-written text is sent only after your click.",
+  "description": "Talk to your current KiroCrew session: duplex voice with Gemini Live, Grok Voice or OpenAI Realtime that relays your words as the prompt and speaks back short summaries. Click Talk in a session's composer bar to start; your words are cleaned up into a clear prompt (or sent as spoken), the session's agent does the work, and the voice confirms, asks short clarifications and announces when the agent finishes or needs an approval. Keys stay on your machine in a masked store, the voice can never approve tool calls, and model-written text is sent only after your click.",
   "repo": "kirocrew-voice-mode-app",
   "tags": [
     "voice",
@@ -10,14 +10,15 @@
     "hands-free",
     "accessibility",
     "gemini",
-    "grok"
+    "grok",
+    "openai"
   ],
   "highlights": [
     "Click Talk in any session to start talking to it, with no separate chat window",
-    "Your own words become the session prompt, verbatim, and the voice is told to relay instead of answering itself",
+    "Improve my prompts turns your spoken words into a clear prompt, or falls back to your exact words",
     "Short spoken confirmations and a summary when the session's agent finishes or fails",
     "Announces pending approvals, but can never approve anything itself",
-    "Gemini Live or Grok Voice, with your own API key stored locally in a masked folder",
+    "Gemini Live, Grok Voice or OpenAI Realtime, with your own API key stored locally in a masked folder",
     "Talk chip shows the state: connecting, listening, hearing you, speaking, agent working",
     "Language pickers by name with transcription hints for the languages you speak",
     "Pick the output device, with echo handling for laptop speakers",

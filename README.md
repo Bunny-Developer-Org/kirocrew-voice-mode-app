@@ -2,7 +2,7 @@
 
 A KiroCrew App that adds a duplex voice conversation to a KiroCrew session. You talk to a realtime voice model (Gemini Live, Grok Voice or OpenAI Realtime). Your words are relayed to the current session as a prompt, cleaned up first, and the voice model speaks short summaries of what the session does.
 
-> **Status: early release.** Version 0.2.0 (see the [changelog](CHANGELOG.md)). See [Status](#status) for what has been verified live and what has not.
+> **Status: early release.** Version 0.3.0 (see the [changelog](CHANGELOG.md)). See [Status](#status) for what has been verified live and what has not.
 
 See the [roadmap](ROADMAP.md) for planned work.
 
